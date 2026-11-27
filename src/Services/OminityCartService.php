@@ -57,7 +57,7 @@ class OminityCartService
                 'include' => ['items', 'items.product', 'shippingMethod'],
                 'sort' => '-createdAt',
                 'filter' => [
-                    'user' => Auth::id(),
+                    'userId' => Auth::id(),
                     'type' => $type,
                     'status' => CartStatus::PENDING,
                 ],
@@ -91,7 +91,7 @@ class OminityCartService
                 'include' => ['items', 'items.product', 'shippingMethod'],
                 'sort' => '-createdAt',
                 'filter' => [
-                    'customer' => $customerUser->customerId,
+                    'customerId' => $customerUser->customerId,
                     'type' => $type,
                     'status' => CartStatus::PENDING,
                 ],

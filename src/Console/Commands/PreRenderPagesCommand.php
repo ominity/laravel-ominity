@@ -74,7 +74,7 @@ class PreRenderPagesCommand extends Command
 
     private function preRenderAllPages($enabledLanguages, $locale, &$count)
     {
-        $pages = Ominity::api()->cms->pages->all(['filter' => ['cache' => true, 'published' => true]]);
+        $pages = Ominity::api()->cms->pages->all(['filter' => ['isCached' => true, 'published' => true]]);
 
         foreach ($pages as $page) {
             if ($locale) {

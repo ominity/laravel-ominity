@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 <!-- ### Changed -->
 <!-- ### Removed -->
 
+## [Unreleased]
+### Changed
+- Carts are looked up with `filter[userId]` / `filter[customerId]` and pages are pre-rendered with
+  `filter[isCached]`, the canonical names of the Ominity API (the old `user`, `customer` and `cache`
+  names still work as deprecated aliases).
+- Works with ominity-api-php 1.5.0. Note that `GET /users` (used by the credentials login in
+  `OminityUserProvider`) is listed to move to the Admin API; it still works with channel keys today.
+
 ## 1.0.0 - 2024-04-19
 Version 1.0.0 is here!
 
