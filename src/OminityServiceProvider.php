@@ -8,16 +8,19 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\ServiceProvider;
-use Laravel\Socialite\Contracts\Factory;
-use Ominity\Api\OminityApiClient;
+use Ominity\Api\Channel\ChannelClient;
+use Ominity\Laravel\Auth\OminityAuth;
+use Ominity\Laravel\Auth\TokenStore;
 use Ominity\Laravel\Console\Commands\PreRenderPagesCommand;
 use Ominity\Laravel\Http\Middleware\AuthenticateMfa;
+use Ominity\Laravel\Models\User;
 use Ominity\Laravel\Providers\EventServiceProvider;
 use Ominity\Laravel\Rules\PaymentMethodEnabled;
 use Ominity\Laravel\Rules\PaymentMethodMandateSupport;
 use Ominity\Laravel\Rules\VatNumber;
 use Ominity\Laravel\Rules\VatNumberFormat;
 use Ominity\Laravel\Services\OminityCartService;
+use Ominity\Laravel\Services\OminityFormService;
 use Ominity\Laravel\Services\OminityRouterService;
 use Ominity\Laravel\Services\OminityTrackingService;
 use Ominity\Laravel\Services\VatValidationService;
@@ -28,10 +31,8 @@ class OminityServiceProvider extends ServiceProvider
 
     /**
      * Boot the service provider.
-     *
-     * @return void
      */
-    public function boot()
+    public function boot(): void
     {
         $this->loadRoutesFrom(__DIR__.'/routes/web.php');
         $this->loadViewsFrom(__DIR__.'/../resources/views', 'ominity');
@@ -54,19 +55,11 @@ class OminityServiceProvider extends ServiceProvider
             ]);
         }
 
-        Auth::provider('ominity', function ($app, array $config) {
-            return new OminityUserProvider(
-                $app->make(OminityApiClient::class),
-                $config['client_id'],
-                $config['client_secret']
-            );
-        });
+        Auth::provider('ominity', fn ($app, array $config) => new OminityUserProvider($app->make(OminityAuth::class)));
+
+        $this->app['router']->aliasMiddleware('ominity.mfa', AuthenticateMfa::class);
 
         Blade::componentNamespace('Ominity\\Laravel\\Views\\Components', 'ominity');
-
-        if (class_exists(Factory::class)) {
-            $this->extendSocialite();
-        }
 
         $this->extendValidation();
     }
@@ -74,166 +67,151 @@ class OminityServiceProvider extends ServiceProvider
     /**
      * Register the service provider.
      *
-     * @return void
+     * Everything that holds the requester's context (the Channel client with the visitor, the user's token, the cart
+     * token and the customer) is bound per request or job (scoped), so long-lived workers (queues, Octane) never share
+     * it between visitors.
      */
-    public function register()
+    public function register(): void
     {
         $this->mergeConfigFrom(__DIR__.'/../config/ominity.php', 'ominity');
 
         $this->app->register(EventServiceProvider::class);
         $this->app->register(OminityFrontendServiceProvider::class);
 
-        $this->app->singleton(
-            OminityApiClient::class,
-            function (Container $app) {
-                $client = (new OminityApiClient(new OminityLaravelHttpClientAdapter))
-                    ->addVersionString('OminityLaravel/'.self::PACKAGE_VERSION);
+        $this->app->scoped(ChannelClient::class, fn (Container $app) => static::makeChannelClient($app));
 
-                if (! empty($apiKey = $app['config']['ominity.key'])) {
-                    $client->setApiKey($apiKey);
-                }
+        $this->app->scoped(TokenStore::class, fn (Container $app) => new TokenStore(
+            $app,
+            (string) ($app['config']['ominity.auth.session_key'] ?: 'ominity_auth'),
+        ));
 
-                if (! empty($apiEndpoint = $app['config']['ominity.endpoint'])) {
-                    $client->setApiEndpoint($apiEndpoint);
-                }
+        $this->app->scoped(OminityAuth::class, fn (Container $app) => new OminityAuth(
+            $app,
+            $app->make(TokenStore::class),
+            (array) $app['config']['ominity'],
+        ));
 
-                if ($app['config']['ominity.localization']) {
-                    $client->setLanguage(app()->getLocale());
-                }
+        $this->app->bind(AuthenticateMfa::class, fn (Container $app) => new AuthenticateMfa(
+            $app->make(OminityAuth::class),
+            (array) $app['config']['ominity.auth'],
+        ));
 
-                return $client;
-            }
-        );
+        $this->app->scoped(OminityTrackingService::class, fn (Container $app) => new OminityTrackingService(
+            $app->make(ChannelClient::class),
+            (array) $app['config']['ominity.tracking'],
+            $app,
+        ));
 
-        $this->app->scoped(OminityTrackingService::class, function ($app) {
-            return new OminityTrackingService(
-                $app->make(OminityApiClient::class),
-                $app['config']['ominity.tracking'],
-                $app
-            );
-        });
+        $this->app->scoped(OminityPageRenderer::class, fn (Container $app) => new OminityPageRenderer(
+            $app->make(ChannelClient::class),
+            $app->make(OminityTrackingService::class),
+        ));
 
-        $this->app->singleton(OminityPageRenderer::class, function ($app) {
-            return new OminityPageRenderer(
-                $app->make(OminityApiClient::class),
-                $app->make(OminityTrackingService::class)
-            );
-        });
+        $this->app->scoped(OminityRouterService::class, fn (Container $app) => new OminityRouterService(
+            $app->make(ChannelClient::class),
+            (array) $app['config']['ominity.routes'],
+        ));
 
-        $this->app->singleton(OminityRouterService::class, function ($app) {
-            return new OminityRouterService($app->make(OminityApiClient::class), $app['config']['ominity.routes']);
-        });
+        $this->app->scoped(OminityFormService::class, fn (Container $app) => new OminityFormService(
+            $app->make(ChannelClient::class),
+            (array) $app['config']['ominity.forms'],
+        ));
 
-        $this->app->singleton(VatValidationService::class, function ($app) {
-            return new VatValidationService($app->make(OminityApiClient::class));
-        });
+        $this->app->scoped(VatValidationService::class, fn (Container $app) => new VatValidationService(
+            $app->make(ChannelClient::class),
+        ));
 
-        $this->app->singleton(OminityCartService::class, function ($app) {
-            return new OminityCartService(
-                $app->make(OminityApiClient::class),
-                $app['config']['ominity.cart'],
-                $app->make(OminityTrackingService::class)
-            );
-        });
-
-        $this->app->singleton(AuthenticateMfa::class, function ($app) {
-            return new AuthenticateMfa($app['config']['ominity.users.mfa']);
-        });
+        $this->app->scoped(OminityCartService::class, fn (Container $app) => new OminityCartService(
+            $app->make(ChannelClient::class),
+            (array) $app['config']['ominity.cart'],
+            $app->make(OminityTrackingService::class),
+            $app,
+        ));
 
         $this->app->singleton(OminityManager::class);
     }
 
     /**
-     * Extend the Laravel Socialite factory class, if available.
-     *
-     * @return void
+     * The Channel client of the current request: the configured key, the app locale, the visitor's IP address and
+     * user agent (secret key only), the signed-in user's access token (refreshed when needed) and the customer they
+     * act for.
      */
-    protected function extendSocialite()
+    public static function makeChannelClient(Container $app): ChannelClient
     {
-        if (interface_exists($socialiteFactoryClass = Factory::class)) {
-            $socialite = $this->app->make($socialiteFactoryClass);
+        $config = (array) $app['config']['ominity'];
+        $url = trim((string) ($config['url'] ?? ''));
 
-            $socialite->extend('ominity', function (Container $app) use ($socialite) {
-                $config = $app['config']['services.ominity'];
-
-                return $socialite->buildProvider(OminityOAuthProvider::class, $config);
-            });
+        if ($url === '') {
+            throw new \LogicException('Set OMINITY_URL (ominity.url) to your Ominity installation, e.g. https://shop.example.test.');
         }
+
+        $key = trim((string) ($config['key'] ?? ''));
+
+        $client = new ChannelClient(
+            rtrim($url, '/'),
+            $key === '' ? null : $key,
+            null,
+            new OminityLaravelHttpClientAdapter((int) ($config['http']['timeout'] ?? 10)),
+        );
+
+        $client->addVersionString('OminityLaravel/'.self::PACKAGE_VERSION);
+
+        if ($config['localization'] ?? true) {
+            $client->setLanguage($app->getLocale());
+        }
+
+        if ($app->bound('request') && (! $app->runningInConsole() || $app->runningUnitTests()) && $client->hasSecretKey()) {
+            $request = $app->make('request');
+
+            try {
+                $client->setVisitor($request->ip(), $request->userAgent());
+            } catch (\InvalidArgumentException) {
+                // No usable IP address (e.g. behind an unknown proxy): the API sees this server.
+            }
+        }
+
+        $client->setAccessToken(static fn (): ?string => $app->make(OminityAuth::class)->accessToken());
+
+        if ($app->make(TokenStore::class)->tokens() !== null) {
+            $customer = $app->bound('request') && $app->make('request')->hasSession()
+                ? $app->make('request')->session()->get(User::CUSTOMER_SESSION_KEY)
+                : null;
+
+            if (is_int($customer) || is_string($customer)) {
+                $client->setCustomer($customer);
+            }
+        }
+
+        return $client;
     }
 
     /**
      * Extend the Laravel Validation factory.
-     *
-     * @return void
      */
-    protected function extendValidation()
+    protected function extendValidation(): void
     {
-        $this->app->resolving(VatNumber::class, function ($rule, $app) {
-            return new VatNumber($app->make(VatValidationService::class));
-        });
+        $rules = [
+            'vat_number' => fn ($app) => new VatNumber($app->make(VatValidationService::class)),
+            'vat_number_format' => fn ($app) => new VatNumberFormat($app->make(VatValidationService::class)),
+            'paymentmethod_enabled' => fn ($app) => new PaymentMethodEnabled($app->make(ChannelClient::class)),
+            'paymentmethod_mandate_support' => fn ($app) => new PaymentMethodMandateSupport($app->make(ChannelClient::class)),
+        ];
 
-        Validator::extend('vat_number', function ($attribute, $value, $parameters, $validator) {
-            $vatValidationService = app(VatValidationService::class);
-            $vatNumberRule = new VatNumber($vatValidationService);
+        $this->app->bind(VatNumber::class, fn ($app) => $rules['vat_number']($app));
+        $this->app->bind(VatNumberFormat::class, fn ($app) => $rules['vat_number_format']($app));
+        $this->app->bind(PaymentMethodEnabled::class, fn ($app) => $rules['paymentmethod_enabled']($app));
+        $this->app->bind(PaymentMethodMandateSupport::class, fn ($app) => $rules['paymentmethod_mandate_support']($app));
 
-            $fail = function ($message) use ($attribute, $validator) {
-                $validator->errors()->add($attribute, $message);
-            };
+        foreach ($rules as $name => $make) {
+            Validator::extend($name, function ($attribute, $value, $parameters, $validator) use ($make) {
+                $rule = $make(app());
 
-            $vatNumberRule->validate($attribute, $value, $fail);
+                $rule->validate($attribute, $value, function ($message) use ($attribute, $validator) {
+                    $validator->errors()->add($attribute, $message);
+                });
 
-            return ! $validator->errors()->has($attribute);
-        });
-
-        $this->app->resolving(VatNumberFormat::class, function ($rule, $app) {
-            return new VatNumberFormat($app->make(VatValidationService::class));
-        });
-
-        Validator::extend('vat_number_format', function ($attribute, $value, $parameters, $validator) {
-            $vatValidationService = app(VatValidationService::class);
-            $vatNumberRule = new VatNumberFormat($vatValidationService);
-
-            $fail = function ($message) use ($attribute, $validator) {
-                $validator->errors()->add($attribute, $message);
-            };
-
-            $vatNumberRule->validate($attribute, $value, $fail);
-
-            return ! $validator->errors()->has($attribute);
-        });
-
-        $this->app->resolving(PaymentMethodEnabled::class, function ($rule, $app) {
-            return new PaymentMethodEnabled($app->make(OminityApiClient::class));
-        });
-
-        Validator::extend('paymentmethod_enabled', function ($attribute, $value, $parameters, $validator) {
-            $ominityApiClient = app(OminityApiClient::class);
-            $paymentmethodRule = new PaymentMethodEnabled($ominityApiClient);
-
-            $fail = function ($message) use ($attribute, $validator) {
-                $validator->errors()->add($attribute, $message);
-            };
-
-            $paymentmethodRule->validate($attribute, $value, $fail);
-
-            return ! $validator->errors()->has($attribute);
-        });
-
-        $this->app->resolving(PaymentMethodMandateSupport::class, function ($rule, $app) {
-            return new PaymentMethodMandateSupport($app->make(OminityApiClient::class));
-        });
-
-        Validator::extend('paymentmethod_mandate_support', function ($attribute, $value, $parameters, $validator) {
-            $ominityApiClient = app(OminityApiClient::class);
-            $paymentmethodRule = new PaymentMethodMandateSupport($ominityApiClient);
-
-            $fail = function ($message) use ($attribute, $validator) {
-                $validator->errors()->add($attribute, $message);
-            };
-
-            $paymentmethodRule->validate($attribute, $value, $fail);
-
-            return ! $validator->errors()->has($attribute);
-        });
+                return ! $validator->errors()->has($attribute);
+            });
+        }
     }
 }

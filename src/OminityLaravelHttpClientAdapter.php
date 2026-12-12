@@ -2,68 +2,43 @@
 
 namespace Ominity\Laravel;
 
-use Illuminate\Http\Client\Response;
+use Illuminate\Http\Client\ConnectionException as LaravelConnectionException;
 use Illuminate\Support\Facades\Http;
-use Ominity\Api\Exceptions\ApiException;
-use Ominity\Api\HttpAdapter\HttpAdapterInterface;
+use Ominity\Api\Client\ConnectionException;
+use Ominity\Api\HttpAdapter\HttpResponse;
+use Ominity\Api\HttpAdapter\ResponseAwareHttpAdapterInterface;
 
-class OminityLaravelHttpClientAdapter implements HttpAdapterInterface
+/**
+ * Sends the SDK's requests through Laravel's HTTP client, so `Http::fake()` works in tests and the application's
+ * HTTP middleware (logging, retries you add) applies.
+ */
+class OminityLaravelHttpClientAdapter implements ResponseAwareHttpAdapterInterface
 {
+    public function __construct(protected int $timeout = 10) {}
+
     /**
-     * Send a request to the specified Ominity api url.
+     * @param  array<string, string>  $headers
      *
-     * @param  string  $httpMethod
-     * @param  string  $url
-     * @param  string|array  $headers
-     * @param  string  $httpBody
-     * @return \stdClass|string|null
-     *
-     * @throws ApiException
+     * @throws ConnectionException
      */
-    public function send($httpMethod, $url, $headers, $httpBody)
+    public function sendRequest(string $httpMethod, string $url, array $headers, ?string $httpBody): HttpResponse
     {
         $contentType = $headers['Content-Type'] ?? 'application/json';
         unset($headers['Content-Type']);
 
-        $response = Http::withBody($httpBody, $contentType)
-            ->withHeaders($headers)
-            ->send($httpMethod, $url);
+        $request = Http::withHeaders($headers)->timeout($this->timeout);
 
-        return match (true) {
-            $response->noContent() => null,
-            $response->failed() => throw ApiException::createFromResponse($response->toPsrResponse(), null),
-            empty($response->body()) => throw new ApiException('Ominity response body is empty.'),
-            default => $this->handleResponse($response),
-        };
-    }
-
-    private function handleResponse(Response $response)
-    {
-        $contentType = $response->header('Content-Type');
-
-        if (stripos($contentType, 'application/json') !== false || stripos($contentType, 'application/hal+json') !== false) {
-            return $this->parseResponseBody($response);
+        if ($httpBody !== null) {
+            $request = $request->withBody($httpBody, $contentType);
         }
 
-        // For binary responses
-        if (stripos($contentType, 'application/pdf') !== false || stripos($contentType, 'application/octet-stream') !== false) {
-            return $response->body();
+        try {
+            $response = $request->send($httpMethod, $url);
+        } catch (LaravelConnectionException $exception) {
+            throw new ConnectionException('Unable to reach the Ominity API: '.$exception->getMessage(), $exception);
         }
 
-        throw new ApiException("Unsupported Content-Type: {$contentType}");
-    }
-
-    private function parseResponseBody(Response $response): ?object
-    {
-        $body = $response->body();
-
-        $object = @json_decode($body);
-
-        if (json_last_error() !== JSON_ERROR_NONE) {
-            throw new ApiException("Unable to decode Ominity response: '{$body}'.");
-        }
-
-        return $object;
+        return new HttpResponse($response->status(), $response->headers(), $response->body());
     }
 
     public function versionString(): string

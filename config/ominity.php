@@ -33,9 +33,68 @@
  */
 return [
 
-    'key' => env('OMINITY_KEY', 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'),
-    'endpoint' => env('OMINITY_API_ENDPOINT', 'https://api.ominity.com'),
+    /*
+    |--------------------------------------------------------------------------
+    | The Ominity installation and its Channel API
+    |--------------------------------------------------------------------------
+    |
+    | url: the installation, e.g. https://shop.example.test (no /api, no version: the client adds
+    |      /api/channel/v1).
+    | key: the channel's secret key. Server-rendered sites keep it on the server; it is never sent to the
+    |      browser. A publishable key (pk_...) works too, but then the visitor's IP address and user agent
+    |      can't be forwarded (rate limits, captcha checks and sign-in records then see this server).
+    | publishable_key: optional, for scripts in the browser. Only a key starting with pk_ is ever printed.
+    | storefront_client_id: the storefront client of the channel (Settings > OAuth2 credentials, flow
+    |      "Storefront"). Needed for signing in; it has no secret.
+    | localization: send the app locale as the language of every request.
+    |
+    */
+
+    'url' => env('OMINITY_URL'),
+    'key' => env('OMINITY_KEY'),
+    'publishable_key' => env('OMINITY_PUBLISHABLE_KEY'),
+    'storefront_client_id' => env('OMINITY_STOREFRONT_CLIENT_ID'),
     'localization' => env('OMINITY_LOCALIZATION', true),
+
+    'http' => [
+        'timeout' => env('OMINITY_HTTP_TIMEOUT', 10), // seconds
+    ],
+
+    'auth' => [
+        // The guard the sign-in helpers log in to; null is the default guard.
+        'guard' => env('OMINITY_AUTH_GUARD'),
+
+        // Where tokens and a pending MFA challenge are kept in the session.
+        'session_key' => env('OMINITY_AUTH_SESSION_KEY', 'ominity_auth'),
+
+        // Refresh the access token when it expires within this many seconds.
+        'refresh_leeway' => env('OMINITY_AUTH_REFRESH_LEEWAY', 60),
+
+        'mfa' => [
+            // The named route of your page that asks for the MFA code.
+            'route' => env('OMINITY_MFA_ROUTE', 'mfa.validate'),
+            // The request fields AuthenticateMfa reads the code and method from.
+            'code_input' => 'mfa_code',
+            'method_input' => 'mfa_method',
+        ],
+
+        'hosted' => [
+            // The channel as the hosted sign-in page knows it (id or handle); looked up from the key when empty.
+            'channel' => env('OMINITY_CHANNEL'),
+            // An allowed redirect URI of the storefront client; defaults to the package's callback route.
+            'redirect_uri' => env('OMINITY_REDIRECT_URI'),
+            'scope' => env('OMINITY_SCOPE'),
+        ],
+
+        // Routes for the hosted sign-in page and social providers:
+        // GET {prefix}/sign-in[?provider=google] and GET {prefix}/callback.
+        'routes' => [
+            'enabled' => env('OMINITY_AUTH_ROUTES', false),
+            'prefix' => env('OMINITY_AUTH_ROUTES_PREFIX', 'ominity/auth'),
+            'middleware' => ['web'],
+            'home' => env('OMINITY_AUTH_HOME', '/'),
+        ],
+    ],
 
     'pages' => [
         'cache' => [
@@ -94,6 +153,7 @@ return [
     ],
 
     'cart' => [
+        // The cookie keeps the cart id and its token (encrypted by Laravel's EncryptCookies middleware).
         'cookie_name' => env('OMINITY_CART_COOKIE_NAME', 'ominity_cart'),
         'cookie_expiration' => env('OMINITY_CART_COOKIE_EXPIRATION', 60 * 24 * 30), // 30 days
     ],
@@ -137,17 +197,6 @@ return [
         ],
     ],
 
-    'users' => [
-        'mfa' => [
-            'enabled' => env('OMINITY_MFA_ENABLED', false),
-            'methods' => [
-                'email',
-                'sms',
-                'authenticator',
-            ],
-        ],
-    ],
-
     'svg' => [
         'cache' => [
             'enabled' => env('OMINITY_SVG_CACHE_ENABLED', true),
@@ -156,29 +205,16 @@ return [
         ],
     ],
 
-    // If you intend on using Ominity User Provider, place the following in the 'config/auth.php'
+    // The user provider: place the following in config/auth.php
     // 'guards' => [
-    //      // Other guards...
-    //
-    //      'ominity' => [
+    //      'web' => [
     //          'driver' => 'session',
     //          'provider' => 'ominity_users',
     //      ],
     // ],
     // 'providers' => [
-    //      // Other providers...
-    //
     //      'ominity_users' => [
     //          'driver' => 'ominity',
-    //          'client_id' => env('OMINITY_CLIENT_ID'),
-    //          'client_secret' => env('OMINITY_CLIENT_SECRET'),
-    //      ]
-    // ],
-
-    // If you intend on using Ominity OAauth, place the following in the 'config/services.php'
-    // 'ominity' => [
-    //     'client_id'     => env('OMINITY_CLIENT_ID'),
-    //     'client_secret' => env('OMINITY_CLIENT_SECRET'),
-    //     'redirect'      => env('OMINITY_REDIRECT_URI'),
+    //      ],
     // ],
 ];
