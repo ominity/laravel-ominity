@@ -24,7 +24,8 @@ Moves the package to Ominity's Channel API. Every break, with what to do, is in 
 - Accounts that act for a company: the user's customers and the customer they act for, sent with every call.
 - Cart: checkout without double orders on a retry, payments, shipping methods, payment methods and their issuers,
   changing quantities.
-- Path resolution (`Ominity::router()->resolve()`) and the list of all routes for sitemaps.
+- Path resolution (`Ominity::router()->resolve()`), the address of a page in each language, and the list of all
+  routes for sitemaps.
 - File fields in forms, uploaded straight to storage.
 - An optional publishable key for scripts in the browser (`OMINITY_PUBLISHABLE_KEY`).
 

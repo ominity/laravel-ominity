@@ -22,7 +22,7 @@ Publish the configuration again (`php artisan vendor:publish --provider="Ominity
 | `OMINITY_KEY` (legacy channel key) | `OMINITY_KEY` — the channel's **secret** key (a publishable `pk_…` key also works, without visitor forwarding) |
 | `OMINITY_CLIENT_ID`, `OMINITY_CLIENT_SECRET` | `OMINITY_STOREFRONT_CLIENT_ID` — the channel's storefront client; there is no client secret |
 | — | `OMINITY_PUBLISHABLE_KEY` (optional, for browser scripts) |
-| `OMINITY_WEB_ENDPOINT`, `OMINITY_REDIRECT_URI` (Socialite) | `OMINITY_REDIRECT_URI` (hosted sign-in), `OMINITY_CHANNEL`, `OMINITY_AUTH_ROUTES` |
+| `OMINITY_WEB_ENDPOINT`, `OMINITY_REDIRECT_URI` (Socialite) | `OMINITY_REDIRECT_URI` (hosted sign-in), `OMINITY_CHANNEL` (the channel's **numeric id**, or empty to read it from the key), `OMINITY_AUTH_ROUTES` |
 | `OMINITY_MFA_ENABLED`, `ominity.users.mfa.*` | removed; the API decides when MFA is needed. `ominity.auth.mfa.route` names your MFA page |
 
 New sections: `ominity.http.timeout`, `ominity.auth` (guard, session key, refresh leeway, MFA, hosted sign-in,
@@ -66,6 +66,8 @@ routes). In `config/auth.php` the provider no longer takes `client_id` / `client
   long a user stays signed in.
 - New sign-in helpers on `Ominity::auth()`: `sendEmailCode()` / `signInWithEmailCode()`, `passkeyChallenge()` /
   `signInWithPasskey()`, `sendMfaCode()` / `completeMfa()`, `socialProviders()`, `signOut()`.
+- MFA methods are named as the API names them: `authenticator` (was `totp`), `email`, `sms`, and `recovery_code` for
+  a recovery code. `MfaRequiredException::$methods` lists them; `completeMfa()` without a method uses the first.
 
 ### `Ominity\Laravel\Models\User`
 
@@ -116,10 +118,16 @@ The Channel API has no cart types and no "find the user's cart" list: a cart is 
   page is cached** while `ominity.pages.cache.enabled` is on (1.x cached only pages marked "cached").
 - `ominity:pages:pre-render` renders every published page (there is no `isCached` filter on the Channel API) in every
   language of the channel (`channel/languages`).
-- Menus are read with `cms/menus?filter[identifier]=…&include=rendered`; views receive the same objects as before.
+- Menus are read with `cms/menus?filter[identifier][eq]=…&include=rendered` (an exact match on the identifier); views
+  receive the same objects as before.
+- The Channel API has routes for **pages only**: every route is named `page` with the parameters `id` and `slug`, and
+  carries `locale` and `alternates`. Register a Laravel route named `page`; product, category and entry URLs are your
+  own.
 - `OminityRouterService::route()` accepts a `Resource`, an array or an object (e.g. a page's `routes` entries or a
   menu target), and falls back to the route's `path` when your app has no route of that name.
-  `get($name, $filter = [])`'s filter is optional. New: `resolve($path)` and `all()`.
+  `get($name, $filter = [])`'s filter is optional and takes the API's route filters (`id`, `slug`, `published`,
+  `publishedAt`), not `name` or `parameters.*`; it answers null when the route found has another name. New:
+  `resolve($path)`, `alternates($route)` and `all()`.
 
 ## 7. Forms
 
@@ -132,13 +140,16 @@ The Channel API has no cart types and no "find the user's cart" list: a cart is 
 - A form with its own captcha field in Ominity is checked by the API (`recaptchaToken`); the site's reCAPTCHA check
   (`ominity.forms.recaptcha`) then is skipped, because a token can be checked only once.
 - File fields are rendered (`<input type="file">`, `enctype="multipart/form-data"`) and uploaded with presigned uploads
-  (`forms/{form}/uploads`) before the form is submitted. New service: `Ominity::forms()`.
+  (`forms/{form}/uploads`) before the form is submitted. A file's answer is `{key, filename, mimeType, size}`
+  (`Ominity::forms()->upload()` returns it). New service: `Ominity::forms()`.
 
 ## 8. Tracking, VAT and payment methods
 
-- Tracking events are sent to the Channel API's `tracking/events`; `buildCmsPageMetadata()` /
+- Tracking events are sent to the Channel API's `tracking/events` with a `timestamp` and without `userId` (the API takes
+  the signed-in user from the access token); the visitor the API answers is kept. `buildCmsPageMetadata()` /
   `setPageOriginFromCmsPage()` accept a `Resource`, array or object. `buildForwardedHeaders()` is no longer used.
-- `VatValidationService` uses `commerce/vat-numbers/{number}`.
+- `VatValidationService` uses `commerce/vat-numbers/{number}` and its `isValid`.
+- `OminityCartService::issuers()` takes the payment method's numeric id.
 - `PaymentMethodEnabled` and `PaymentMethodMandateSupport` take a `ChannelClient`. They check the channel's enabled
   payment methods (by id or by `method`, e.g. `ideal`); mandate support is `features.mandate`.
 

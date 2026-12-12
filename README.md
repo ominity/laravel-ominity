@@ -70,11 +70,16 @@ Page components are configured in `ominity.pages.components` (component name => 
 
 ```php
 Ominity::router()->route($route, 'nl');                        // URL of an Ominity route in your app
-Ominity::router()->get('products.show', ['parameters.product' => 12]);
-Ominity::router()->resolve('/nl/producten/lounge-chair');      // the route of a path, with its page or entry
+Ominity::router()->get('page', ['id' => 12]);                  // URL of page 12 (filters: id, slug, published, publishedAt)
+Ominity::router()->resolve('/nl/over-ons');                    // the route of a path, with its page
+Ominity::router()->alternates($route);                         // locale => URL, for hreflang links
 foreach (Ominity::router()->all() as $route) { /* sitemap */ }
 Ominity::api()->channel->languages();                          // the channel's languages
 ```
+
+The Channel API has routes for pages only (route name `page`, parameters `id` and `slug`): register a Laravel route
+named `page` (e.g. `{locale}/{slug}`). Products, categories and entries keep your own URL patterns. The menu component
+finds the menu with exactly that identifier.
 
 ## Signing in
 
@@ -91,8 +96,9 @@ to the route named in `ominity.auth.mfa.route`, default `mfa.validate`). Finish 
 
 ```php
 // 1. Yourself:
-Ominity::auth()->sendMfaCode('sms');                  // for sms or email codes
-Ominity::auth()->completeMfa($request->input('code'), 'totp');
+$methods = Ominity::auth()->mfaChallenge()['methods']; // e.g. ['authenticator', 'sms']
+Ominity::auth()->sendMfaCode('sms');                   // for sms or email codes
+Ominity::auth()->completeMfa($request->input('code'), 'authenticator'); // or 'recovery_code'
 
 // 2. Or post `mfa_code` (and `mfa_method`) to a route with the middleware:
 Route::post('/mfa', fn () => redirect()->intended('/account'))->middleware('ominity.mfa');
@@ -113,7 +119,8 @@ Ominity::auth()->signInWithPasskey($challenge->challengeId, $credentialJson);
 
 **Hosted sign-in page and social providers** (authorization code with PKCE). Enable the package's routes
 (`OMINITY_AUTH_ROUTES=true`) and register `https://your-site/ominity/auth/callback` as a redirect URI of the storefront
-client; then link to `route('ominity.auth.sign-in')` (or `?provider=google`). Or do it yourself with
+client; then link to `route('ominity.auth.sign-in')` (or `?provider=google`). The hosted page is addressed by the
+channel's numeric id: set `OMINITY_CHANNEL` to it, or leave it empty to read it from the key's channel. Or do it yourself with
 `Ominity::auth()->redirectToHostedSignIn()`, `redirectToSocialProvider('google')` and `handleCallback($request)`.
 
 Tokens are kept in the session and refreshed when they expire. `Auth::user()` is an `Ominity\Laravel\Models\User`
@@ -157,7 +164,14 @@ reachable with `Ominity::cart()->order()`. Payment methods and their issuers: `O
 ```
 
 The form posts to the package's route, which validates the answers with the form's rules, uploads files of file
-fields (presigned uploads) and submits to the Channel API. A form with its own captcha field in Ominity is checked by
+fields (presigned uploads) and submits to the Channel API. Doing it yourself:
+
+```php
+$answer = Ominity::forms()->upload(7, 'cv', $request->file('cv')); // {key, filename, mimeType, size}
+Ominity::forms()->submit(7, ['name' => 'Jamie Peeters', 'cv' => $answer]);
+```
+
+ A form with its own captcha field in Ominity is checked by
 the API; otherwise the site's reCAPTCHA settings below apply.
 
 ### reCAPTCHA
