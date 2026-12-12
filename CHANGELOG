@@ -20,6 +20,7 @@ Moves the package to Ominity's Channel API. Every break, with what to do, is in 
 - Sign-in on the Channel API with the channel's storefront client: password with a second step for MFA, emailed codes,
   passkeys, the channel's hosted sign-in page and social providers (both with PKCE). Optional routes for the hosted
   sign-in (`OMINITY_AUTH_ROUTES`).
+- Signing up with a confirmed email address, and resetting a forgotten password.
 - `Ominity::auth()`, `Ominity::forms()`; the `ominity.mfa` middleware alias.
 - Accounts that act for a company: the user's customers and the customer they act for, sent with every call.
 - Cart: checkout without double orders on a retry, payments, shipping methods, payment methods and their issuers,

@@ -117,6 +117,21 @@ $challenge = Ominity::auth()->passkeyChallenge();    // pass $challenge->publicK
 Ominity::auth()->signInWithPasskey($challenge->challengeId, $credentialJson);
 ```
 
+**Signing up and resetting a password.** None of these sign in; they answer the same for an address that has (or
+hasn't) an account.
+
+```php
+$mustConfirm = Ominity::auth()->signUp([
+    'email' => $email, 'password' => $password, 'firstName' => 'Jamie',
+    'redirectUrl' => route('sign-up.verify'),          // the link in the code email
+]);
+Ominity::auth()->confirmEmailVerification($email, $code);  // or signInWithEmailCode($email, $code) to also sign in
+Ominity::auth()->resendEmailVerification($email, route('sign-up.verify'));
+
+Ominity::auth()->requestPasswordReset($email, route('password.reset'));   // the link gets ?token=…&uid=…
+Ominity::auth()->resetPassword($request->query('token'), $password, uid: $request->query('uid'));
+```
+
 **Hosted sign-in page and social providers** (authorization code with PKCE). Enable the package's routes
 (`OMINITY_AUTH_ROUTES=true`) and register `https://your-site/ominity/auth/callback` as a redirect URI of the storefront
 client; then link to `route('ominity.auth.sign-in')` (or `?provider=google`). The hosted page is addressed by the

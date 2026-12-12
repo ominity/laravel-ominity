@@ -66,6 +66,8 @@ routes). In `config/auth.php` the provider no longer takes `client_id` / `client
   long a user stays signed in.
 - New sign-in helpers on `Ominity::auth()`: `sendEmailCode()` / `signInWithEmailCode()`, `passkeyChallenge()` /
   `signInWithPasskey()`, `sendMfaCode()` / `completeMfa()`, `socialProviders()`, `signOut()`.
+- New: `signUp()`, `confirmEmailVerification()`, `resendEmailVerification()`, `requestPasswordReset()` and
+  `resetPassword()` (the reset link carries `token` and `uid`). 1.x had no helpers for these.
 - MFA methods are named as the API names them: `authenticator` (was `totp`), `email`, `sms`, and `recovery_code` for
   a recovery code. `MfaRequiredException::$methods` lists them; `completeMfa()` without a method uses the first.
 
