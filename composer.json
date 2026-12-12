@@ -1,61 +1,70 @@
 {
     "name": "ominity/laravel-ominity",
-    "description": "Ominity API client wrapper for Laravel",
+    "description": "Ominity for Laravel: pages, menus, forms, cart, sign-in and tracking on the Ominity Channel API.",
     "homepage": "https://github.com/ominity/laravel-ominity",
     "license": "MIT",
     "authors": [
-      {
-        "name": "Ominity",
-        "email": "info@ominity.com"
-      }
+        {
+            "name": "Ominity",
+            "email": "info@ominity.com"
+        }
     ],
     "keywords": [
-      "ominity",
-      "api",
-      "laravel"
+        "ominity",
+        "api",
+        "laravel",
+        "channel api",
+        "headless",
+        "commerce"
+    ],
+    "repositories": [
+        {
+            "type": "path",
+            "url": "../ominity-api-php",
+            "options": {
+                "symlink": true,
+                "versions": {
+                    "ominity/ominity-api-php": "2.0.0"
+                }
+            }
+        }
     ],
     "require": {
-      "php": "^8.3",
-      "ominity/ominity-api-php": "^1.6.0",
-      "illuminate/support": "^10.0|^11.0",
-      "ext-json": "*"
+        "php": "^8.3",
+        "ominity/ominity-api-php": "^2.0",
+        "illuminate/support": "^10.0|^11.0",
+        "guzzlehttp/guzzle": "^7.2",
+        "ext-json": "*"
     },
     "require-dev": {
-      "mockery/mockery": "^1.4",
-      "orchestra/testbench": "^8.0|^9.0",
-      "phpunit/phpunit": "^10.0",
-      "laravel/socialite": "^5.5",
-      "laravel/pint": "^1.1"
-    },
-    "suggest": {
-      "laravel/socialite": "Use Ominity OAuth to authenticate via Laravel Socialite with the Ominity API. This is needed for some endpoints."
+        "mockery/mockery": "^1.4",
+        "orchestra/testbench": "^8.0|^9.0",
+        "phpunit/phpunit": "^10.5|^11.0",
+        "laravel/pint": "^1.1"
     },
     "autoload": {
-      "psr-4": {
-        "Ominity\\Laravel\\": "src/"
-      }
+        "psr-4": {
+            "Ominity\\Laravel\\": "src/"
+        }
     },
     "autoload-dev": {
-      "psr-4": {
-        "Ominity\\Laravel\\Tests\\": "tests/"
-      }
+        "psr-4": {
+            "Ominity\\Laravel\\Tests\\": "tests/"
+        }
     },
     "extra": {
-      "laravel": {
-        "providers": [
-          "Ominity\\Laravel\\OminityServiceProvider"
-        ],
-        "aliases": {
-          "Ominity": "Ominity\\Laravel\\Facades\\Ominity"
+        "laravel": {
+            "providers": [
+                "Ominity\\Laravel\\OminityServiceProvider"
+            ],
+            "aliases": {
+                "Ominity": "Ominity\\Laravel\\Facades\\Ominity"
+            }
         }
-      }
     },
     "scripts": {
-      "test": "./vendor/bin/phpunit tests",
-      "format": "./vendor/bin/pint",
-      "post-update-cmd": [
-        "@php artisan vendor:publish --tag=ominity-assets --force"
-      ]
+        "test": "./vendor/bin/phpunit",
+        "format": "./vendor/bin/pint"
     },
     "minimum-stability": "dev",
     "prefer-stable": true

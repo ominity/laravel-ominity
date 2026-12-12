@@ -20,7 +20,12 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
+
+      # Until ominity/ominity-api-php 2.0 is on Packagist, composer.json reads it from ../ominity-api-php
+      # (a path repository). Remove this step together with that repository entry once 2.0 is published.
+      - name: Checkout ominity-api-php 2.0
+        run: git clone --depth 1 --branch v2 https://github.com/ominity/ominity-api-php.git ../ominity-api-php
 
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
