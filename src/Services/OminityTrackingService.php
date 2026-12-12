@@ -8,8 +8,9 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
-use Ominity\Api\OminityApiClient;
-use Ominity\Api\Resources\Cms\Page;
+use Ominity\Api\Channel\ChannelClient;
+use Ominity\Api\Client\Resource;
+use Ominity\Laravel\Support\Objects;
 
 class OminityTrackingService
 {
@@ -20,7 +21,7 @@ class OminityTrackingService
     protected ?string $visitorId = null;
 
     public function __construct(
-        protected OminityApiClient $ominity,
+        protected ChannelClient $ominity,
         array $config,
         protected Application $app,
     ) {
@@ -105,21 +106,28 @@ class OminityTrackingService
         ]);
     }
 
-    public function setPageOriginFromCmsPage(Page $page, ?string $locale = null): static
+    /**
+     * @param  resource|array<string, mixed>|object  $page
+     */
+    public function setPageOriginFromCmsPage(array|object $page, ?string $locale = null): static
     {
         return $this->mergePageMetadata($this->buildCmsPageMetadata($page, $locale));
     }
 
-    public function buildCmsPageMetadata(Page $page, ?string $locale = null): array
+    /**
+     * @param  resource|array<string, mixed>|object  $page
+     */
+    public function buildCmsPageMetadata(array|object $page, ?string $locale = null): array
     {
+        $page = Objects::toArray($page);
         $locale = $locale ?: app()->getLocale();
         $route = $this->buildCmsPageRoute($page, $locale);
 
         $origin = [
-            'resource' => $page->resource ?: 'page',
-            'id' => $page->id,
-            'slug' => $page->slug ?: null,
-            'title' => $page->name ?: null,
+            'resource' => ($page['resource'] ?? null) ?: 'page',
+            'id' => $page['id'] ?? null,
+            'slug' => ($page['slug'] ?? null) ?: null,
+            'title' => ($page['name'] ?? null) ?: null,
             'locale' => $locale,
             'route' => $route,
         ];
@@ -176,7 +184,33 @@ class OminityTrackingService
             $configuration['userId'] = $userId;
         }
 
+        $channelApi = $this->publicChannelApi();
+        if ($channelApi !== null) {
+            $configuration['channelApi'] = $channelApi;
+        }
+
         return $this->normalizeAssociativeArray($configuration, preserveEmptyArrays: true);
+    }
+
+    /**
+     * The Channel API URL and the publishable key for scripts in the browser, when `OMINITY_PUBLISHABLE_KEY` is set.
+     * Only a publishable key (`pk_…`) is ever handed out; the secret key never leaves the server.
+     *
+     * @return array{url: string, publishableKey: string}|null
+     */
+    public function publicChannelApi(): ?array
+    {
+        $key = trim((string) config('ominity.publishable_key'));
+        $url = trim((string) config('ominity.url'));
+
+        if ($url === '' || ! str_starts_with($key, 'pk_')) {
+            return null;
+        }
+
+        return [
+            'url' => rtrim($url, '/').ChannelClient::API_PREFIX,
+            'publishableKey' => $key,
+        ];
     }
 
     public function renderBootstrapScript(?Request $request = null): string
@@ -230,16 +264,11 @@ HTML;
             ];
         }
 
-        $headers = $this->buildForwardedHeaders($request);
-        if (! empty($headers)) {
-            $this->ominity->addRequestHeaders($headers);
-        }
-
-        $result = $this->ominity->tracking->events->track($payload);
+        $result = $this->client($request, $visitorId)->tracking->sendEvent($payload);
 
         return [
-            'success' => (bool) ($result->success ?? true),
-            'visitorId' => (string) ($result->visitorId ?? $visitorId),
+            'success' => (bool) ($result->get('success') ?? true),
+            'visitorId' => (string) ($result->get('visitorId') ?? $visitorId),
         ];
     }
 
@@ -356,9 +385,12 @@ HTML;
         return $payload;
     }
 
-    protected function buildCmsPageRoute(Page $page, string $locale): ?array
+    /**
+     * @param  array<string, mixed>  $page
+     */
+    protected function buildCmsPageRoute(array $page, string $locale): ?array
     {
-        $routes = $this->toArrayRecursive($page->routes ?? null);
+        $routes = $this->toArrayRecursive($page['routes'] ?? null);
         if (! is_array($routes) || empty($routes)) {
             return null;
         }
@@ -506,6 +538,32 @@ HTML;
         return $value === '' ? null : $value;
     }
 
+    /**
+     * The Channel client for a tracking event: the visitor id (`Ominity-Visitor`) and, with the secret key, the
+     * visitor's IP address and user agent (`Ominity-Visitor-IP`, `Ominity-Visitor-Agent`), so the API's per-visitor
+     * limits and records see the visitor rather than this server.
+     */
+    protected function client(?Request $request, string $visitorId): ChannelClient
+    {
+        $client = (clone $this->ominity)->setVisitorId($visitorId);
+
+        if ($request !== null && $client->hasSecretKey()) {
+            try {
+                $client->setVisitor($this->resolveClientIp($request), $request->userAgent());
+            } catch (\InvalidArgumentException) {
+                $client->setVisitor(null, $request->userAgent());
+            }
+        }
+
+        return $client;
+    }
+
+    /**
+     * Headers describing the visitor of a request (kept for subclasses of 1.x; the Channel client forwards the visitor
+     * itself, see {@see client()}).
+     *
+     * @return array<string, string>
+     */
     protected function buildForwardedHeaders(?Request $request = null): array
     {
         if (! $request) {
