@@ -14,7 +14,7 @@ class HostedSignInTest extends TestCase
         parent::defineEnvironment($app);
 
         $app['config']->set('ominity.auth.routes.enabled', true);
-        $app['config']->set('ominity.auth.hosted.channel', 'main');
+        $app['config']->set('ominity.auth.hosted.channel', '7');
     }
 
     public function test_sign_in_redirects_to_the_hosted_page_with_pkce_and_the_callback_exchanges_the_code(): void
@@ -28,7 +28,7 @@ class HostedSignInTest extends TestCase
         $location = $redirect->headers->get('Location');
         parse_str((string) parse_url($location, PHP_URL_QUERY), $query);
 
-        $this->assertStringStartsWith(self::URL.'/sign-in/main/authorize?', $location);
+        $this->assertStringStartsWith(self::URL.'/sign-in/7/authorize?', $location);
         $this->assertSame('code', $query['response_type']);
         $this->assertSame(self::CLIENT_ID, $query['client_id']);
         $this->assertSame('http://localhost/ominity/auth/callback', $query['redirect_uri']);
@@ -76,9 +76,30 @@ class HostedSignInTest extends TestCase
         Http::assertSent(function (Request $request) {
             $body = self::body($request);
 
-            return $body['redirect_uri'] === 'http://localhost/ominity/auth/callback'
+            return $body['client_id'] === self::CLIENT_ID
+                && $body['redirect_uri'] === 'http://localhost/ominity/auth/callback'
                 && $body['code_challenge'] === Pkce::challengeFor(session('ominity_auth.authorization.verifier'))
                 && $body['state'] === session('ominity_auth.authorization.state');
         });
+    }
+
+    public function test_without_a_configured_channel_the_key_s_channel_id_is_used(): void
+    {
+        config(['ominity.auth.hosted.channel' => null]);
+        Http::fake([self::API.'/channel' => self::hal(['resource' => 'channel', 'id' => 12, 'name' => 'Northwind'])]);
+
+        $location = $this->get('/ominity/auth/sign-in')->assertRedirect()->headers->get('Location');
+
+        $this->assertStringStartsWith(self::URL.'/sign-in/12/authorize?', (string) $location);
+    }
+
+    public function test_a_channel_handle_is_refused(): void
+    {
+        config(['ominity.auth.hosted.channel' => 'main']);
+
+        $this->withoutExceptionHandling();
+        $this->expectException(\LogicException::class);
+
+        $this->get('/ominity/auth/sign-in');
     }
 }

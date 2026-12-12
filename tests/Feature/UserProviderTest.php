@@ -46,7 +46,8 @@ class UserProviderTest extends TestCase
             return $request->url() === self::API.'/auth/token'
                 && $body['grant_type'] === 'password'
                 && $body['client_id'] === self::CLIENT_ID
-                && $body['email'] === 'jamie@northwind.example'
+                && $body['username'] === 'jamie@northwind.example'
+                && ! isset($body['email'])
                 && ! isset($body['client_secret'])
                 && ! $request->hasHeader('Authorization');
         });
@@ -56,7 +57,7 @@ class UserProviderTest extends TestCase
 
     public function test_a_wrong_password_fails_the_attempt(): void
     {
-        Http::fake([self::API.'/auth/token' => self::problem(400, 'invalid_grant')]);
+        Http::fake([self::API.'/auth/token' => self::oauthError(400, 'invalid_grant')]);
         $this->startSession();
 
         $this->assertFalse(Auth::attempt(['email' => 'jamie@northwind.example', 'password' => 'wrong']));
@@ -65,14 +66,17 @@ class UserProviderTest extends TestCase
 
     public function test_an_account_with_mfa_keeps_the_challenge_and_throws(): void
     {
-        Http::fake([self::API.'/auth/token' => self::problem(401, 'mfa_required', ['mfa_token' => 'mfa_abc', 'methods' => ['totp', 'sms']])]);
+        Http::fake([self::API.'/auth/token' => self::oauthError(401, 'mfa_required', [
+            'mfa_token' => 'mfa_abc',
+            'mfa_methods' => [['method' => 'authenticator', 'hint' => null], ['method' => 'sms', 'hint' => '•••• 56']],
+        ])]);
         $this->startSession();
 
         try {
             Auth::attempt(['email' => 'jamie@northwind.example', 'password' => 'correct horse']);
             $this->fail('MfaRequiredException was not thrown.');
         } catch (MfaRequiredException $exception) {
-            $this->assertSame(['totp', 'sms'], $exception->methods);
+            $this->assertSame(['authenticator', 'sms'], $exception->methods);
         }
 
         $this->assertFalse(Auth::check());
@@ -81,7 +85,7 @@ class UserProviderTest extends TestCase
 
     public function test_the_mfa_middleware_sends_a_pending_sign_in_to_the_mfa_page(): void
     {
-        $this->withSession(['ominity_auth' => ['mfa' => ['token' => 'mfa_abc', 'methods' => ['totp']]]])
+        $this->withSession(['ominity_auth' => ['mfa' => ['token' => 'mfa_abc', 'methods' => ['authenticator']]]])
             ->get('/account')
             ->assertRedirect('/mfa');
     }
@@ -93,8 +97,8 @@ class UserProviderTest extends TestCase
             self::API.'/account' => self::hal(self::account()),
         ]);
 
-        $this->withSession(['ominity_auth' => ['mfa' => ['token' => 'mfa_abc', 'methods' => ['sms', 'totp']]]])
-            ->post('/mfa', ['mfa_code' => '123456', 'mfa_method' => 'totp'])
+        $this->withSession(['ominity_auth' => ['mfa' => ['token' => 'mfa_abc', 'methods' => ['sms', 'authenticator']]]])
+            ->post('/mfa', ['mfa_code' => '123456', 'mfa_method' => 'authenticator'])
             ->assertOk()
             ->assertSee('signed in as jamie@northwind.example');
 
@@ -106,16 +110,16 @@ class UserProviderTest extends TestCase
             return $request->url() === self::API.'/auth/token'
                 && $body['grant_type'] === 'mfa'
                 && $body['mfa_token'] === 'mfa_abc'
-                && $body['method'] === 'totp'
+                && $body['method'] === 'authenticator'
                 && $body['code'] === '123456';
         });
     }
 
     public function test_a_wrong_mfa_code_is_a_validation_error(): void
     {
-        Http::fake([self::API.'/auth/token' => self::problem(400, 'invalid_grant')]);
+        Http::fake([self::API.'/auth/token' => self::oauthError(400, 'invalid_grant')]);
 
-        $this->withSession(['ominity_auth' => ['mfa' => ['token' => 'mfa_abc', 'methods' => ['totp']]]])
+        $this->withSession(['ominity_auth' => ['mfa' => ['token' => 'mfa_abc', 'methods' => ['authenticator']]]])
             ->from('/mfa')
             ->post('/mfa', ['mfa_code' => '000000'])
             ->assertRedirect('/mfa')
@@ -179,7 +183,7 @@ class UserProviderTest extends TestCase
 
     public function test_a_refused_refresh_signs_out(): void
     {
-        Http::fake([self::API.'/auth/token' => self::problem(400, 'invalid_grant')]);
+        Http::fake([self::API.'/auth/token' => self::oauthError(400, 'invalid_grant')]);
         $this->startSession();
         $this->app->make(TokenStore::class)->putTokens(Tokens::fromArray(self::storedTokens(issuedAt: time() - 7200)));
 

@@ -18,7 +18,7 @@ use RuntimeException;
 class MfaRequiredException extends RuntimeException
 {
     /**
-     * @param  list<string>  $methods  The account's MFA methods, e.g. `['totp', 'sms']`.
+     * @param  list<string>  $methods  The account's MFA methods, e.g. `['authenticator', 'sms', 'recovery_code']`.
      */
     public function __construct(
         public readonly array $methods = [],

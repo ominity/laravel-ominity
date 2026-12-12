@@ -174,25 +174,26 @@ class OminityAuth
     }
 
     /**
-     * Sends the code of the pending MFA challenge by `sms` or `email`.
+     * Sends the code of the pending MFA challenge for its `email` or `sms` method.
      *
      * @throws ApiException
      */
     public function sendMfaCode(string $method): Resource
     {
-        return $this->anonymousClient()->auth->sendMfaCode($this->pendingMfa()['token'], $method);
+        return $this->anonymousClient()->auth->sendMfaCode($this->clientId(), $this->pendingMfa()['token'], $method);
     }
 
     /**
-     * Finishes the pending password sign-in with a code of one of its methods or a recovery code (`grant_type=mfa`),
-     * then logs the user in. Without `$method`, the challenge's only (or first) method is used.
+     * Finishes the pending password sign-in with a code of one of its methods (`authenticator`, `email`, `sms`) or,
+     * with `recovery_code`, a recovery code (`grant_type=mfa`), then logs the user in. Without `$method`, the
+     * challenge's first method is used.
      *
      * @throws ApiException When the code is wrong or the challenge expired.
      */
     public function completeMfa(string $code, ?string $method = null, bool $remember = false): User
     {
         $challenge = $this->pendingMfa();
-        $method ??= $challenge['methods'][0] ?? 'totp';
+        $method ??= $challenge['methods'][0] ?? 'authenticator';
 
         $tokens = $this->anonymousClient()->auth->exchangeMfaCode($this->clientId(), $challenge['token'], $method, $code);
 
@@ -277,7 +278,7 @@ class OminityAuth
     }
 
     /**
-     * The channel's enabled social providers (id, name, icon).
+     * The channel's social sign-in providers (`social_providers`).
      *
      * @throws ApiException
      */
@@ -287,8 +288,8 @@ class OminityAuth
     }
 
     /**
-     * The sign-in URL of a social provider. The provider returns to Ominity, which redirects to the redirect URI with
-     * an authorization code for {@see handleCallback()}.
+     * The sign-in URL of a social provider (the `url` of `auth/social-providers/{provider}/authorize`). The provider
+     * returns to Ominity, which redirects to the redirect URI with an authorization code for {@see handleCallback()}.
      *
      * @throws ApiException
      */
@@ -300,21 +301,13 @@ class OminityAuth
 
         $this->store->putAuthorization($pkce->verifier, $state, $redirectUri);
 
-        $answer = $this->anonymousClient()->auth->authorizeSocialProvider($provider, $redirectUri, $pkce, $state);
+        $url = $this->anonymousClient()->auth->authorizeSocialProvider($provider, $this->clientId(), $redirectUri, $pkce, $state)->get('url');
 
-        foreach (['url', 'authorizationUrl', 'redirectUrl'] as $field) {
-            if (is_string($answer->get($field)) && $answer->get($field) !== '') {
-                return $answer->get($field);
-            }
+        if (! is_string($url) || $url === '') {
+            throw new \UnexpectedValueException("The API answered no sign-in URL for the social provider '{$provider}'.");
         }
 
-        foreach (['authorize', 'redirect', 'provider'] as $relation) {
-            if ($answer->link($relation) !== null) {
-                return $answer->link($relation);
-            }
-        }
-
-        throw new \UnexpectedValueException("The API answered no sign-in URL for the social provider '{$provider}'.");
+        return $url;
     }
 
     /**
@@ -456,23 +449,28 @@ class OminityAuth
     }
 
     /**
-     * The channel the hosted sign-in page belongs to: configured, or the key's channel.
+     * The numeric id of the channel the hosted sign-in page belongs to (`/sign-in/{channel}/authorize`): configured,
+     * or the key's channel (`GET channel`).
      */
-    protected function hostedChannel(): string
+    protected function hostedChannel(): int
     {
         $channel = $this->config['auth']['hosted']['channel'] ?? null;
 
-        if (is_string($channel) && $channel !== '') {
-            return $channel;
+        if ($channel !== null && $channel !== '') {
+            if (! is_numeric($channel) || (int) $channel < 1) {
+                throw new \LogicException('OMINITY_CHANNEL (ominity.auth.hosted.channel) is the channel\'s numeric id.');
+            }
+
+            return (int) $channel;
         }
 
-        $id = $this->anonymousClient()->channel->get()->id();
+        $id = $this->anonymousClient()->channel->get()->id;
 
-        if ($id === null) {
+        if (! is_numeric($id)) {
             throw new \LogicException('Set OMINITY_CHANNEL (ominity.auth.hosted.channel): the channel could not be read from the key.');
         }
 
-        return (string) $id;
+        return (int) $id;
     }
 
     /**

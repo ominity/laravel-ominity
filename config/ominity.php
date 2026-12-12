@@ -79,7 +79,7 @@ return [
         ],
 
         'hosted' => [
-            // The channel as the hosted sign-in page knows it (id or handle); looked up from the key when empty.
+            // The channel's numeric id (/sign-in/{channel}/authorize); read from the key's channel when empty.
             'channel' => env('OMINITY_CHANNEL'),
             // An allowed redirect URI of the storefront client; defaults to the package's callback route.
             'redirect_uri' => env('OMINITY_REDIRECT_URI'),

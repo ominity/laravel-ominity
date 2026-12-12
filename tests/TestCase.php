@@ -97,6 +97,20 @@ abstract class TestCase extends \Orchestra\Testbench\TestCase
     }
 
     /**
+     * An error of `POST auth/token`, as the Channel API answers it (OAuth style: `error`, `error_description`).
+     *
+     * @param  array<string, mixed>  $extra
+     */
+    protected static function oauthError(int $status, string $error, array $extra = []): PromiseInterface
+    {
+        return Http::response([
+            'error' => $error,
+            'error_description' => $error,
+            'message' => $error,
+        ] + $extra, $status, ['Content-Type' => 'application/json']);
+    }
+
+    /**
      * @return array<string, mixed>
      */
     protected static function tokens(string $access = 'at_1', string $refresh = 'rt_1', int $expiresIn = 3600): array
