@@ -221,6 +221,66 @@ class OminityAuth
     }
 
     /**
+     * Creates an account (`auth/sign-up`): `email`, `password` (when the channel signs in with passwords), `firstName`,
+     * `lastName`, `language`, `phone` (international format), `marketingTopics`, `consentText` and `redirectUrl` (the
+     * link in the code email, on one of the channel's domains). Never signs in, and answers the same for an address
+     * that already has an account.
+     *
+     * @param  array<string, mixed>  $data
+     * @return bool Whether the address got a code to confirm: confirm it with {@see confirmEmailVerification()}, or
+     *              confirm it and sign in at once with {@see signInWithEmailCode()}.
+     *
+     * @throws ApiException 403 `sign_up.disabled` when the channel takes no new accounts; 422 for invalid fields.
+     */
+    public function signUp(array $data): bool
+    {
+        return $this->anonymousClient()->auth->signUp($data)->get('emailVerification') === true;
+    }
+
+    /**
+     * Emails the verification code again to an account that has not confirmed its address yet.
+     *
+     * @throws ApiException
+     */
+    public function resendEmailVerification(string $email, ?string $redirectUrl = null): void
+    {
+        $this->anonymousClient()->auth->resendEmailVerification($email, $redirectUrl);
+    }
+
+    /**
+     * Confirms an address with the code from the email, without signing in.
+     *
+     * @throws ApiException 422 `email_verification.invalid_code` for a wrong code.
+     */
+    public function confirmEmailVerification(string $email, string $code): void
+    {
+        $this->anonymousClient()->auth->confirmEmailVerification($email, $code);
+    }
+
+    /**
+     * Emails a password reset link: `$redirectUrl` (on one of the channel's domains) with `token` and `uid` added,
+     * for {@see resetPassword()}. Answers the same for an unknown address.
+     *
+     * @throws ApiException 403 `password.unavailable` when the channel doesn't sign in with passwords.
+     */
+    public function requestPasswordReset(string $email, string $redirectUrl): void
+    {
+        $this->anonymousClient()->auth->requestPasswordReset($email, $redirectUrl);
+    }
+
+    /**
+     * Sets a new password with the reset link's `token` and its `uid` (or the address as `$email`). The account is
+     * signed out everywhere and its address is confirmed; it does not sign in.
+     *
+     * @throws ApiException For an invalid or expired token, or a password the API refuses (422).
+     * @throws \InvalidArgumentException Without `$uid` and `$email`.
+     */
+    public function resetPassword(string $token, string $password, ?string $uid = null, ?string $email = null): void
+    {
+        $this->anonymousClient()->auth->confirmPasswordReset($token, $password, $uid, $email);
+    }
+
+    /**
      * A WebAuthn challenge for the page's origin; pass `publicKey` to `navigator.credentials.get()` in the browser.
      *
      * @throws ApiException
