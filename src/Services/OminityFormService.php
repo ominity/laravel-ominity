@@ -49,14 +49,14 @@ class OminityFormService
     }
 
     /**
-     * Turns a form as the API answers it into the object the views read; fields come from `_embedded.form_fields`.
+     * Turns a form as the API answers it into the object the views read; fields come from `_embedded.formFields`.
      *
      * @param  resource|array<string, mixed>|object  $form
      */
     public function toObject(array|object $form): object
     {
         $data = Objects::toArray($form);
-        $fields = $data['_embedded']['form_fields'] ?? [];
+        $fields = $data['_embedded']['formFields'] ?? [];
 
         $object = Objects::object($data);
         $object->fields = array_values(array_map(fn ($field) => Objects::object($field), is_array($fields) ? $fields : []));

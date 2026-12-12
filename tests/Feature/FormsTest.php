@@ -85,7 +85,7 @@ class FormsTest extends TestCase
     {
         config(['ominity.forms.recaptcha.enabled' => true]);
         $form = self::form();
-        $form['_embedded']['form_fields'][] = ['id' => 5, 'type' => 'recaptcha', 'name' => 'captcha', 'label' => '', 'validation' => []];
+        $form['_embedded']['formFields'][] = ['id' => 5, 'type' => 'recaptcha', 'name' => 'captcha', 'label' => '', 'validation' => []];
 
         Http::fake([
             self::API.'/forms/7?include=fields' => self::hal($form),
@@ -117,7 +117,7 @@ class FormsTest extends TestCase
             'resource' => 'form',
             'id' => 7,
             'name' => 'Contact',
-            '_embedded' => ['form_fields' => [
+            '_embedded' => ['formFields' => [
                 $field(1, 'text', 'name', 'Your name', true),
                 $field(2, 'email', 'email', 'Email', true),
                 $field(3, 'file', 'cv', 'CV', false),

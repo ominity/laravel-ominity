@@ -162,7 +162,7 @@ class CartServiceTest extends TestCase
     public function test_payment_methods_and_issuers(): void
     {
         Http::fake([
-            self::API.'/commerce/payment-methods' => self::hal(['count' => 1, '_embedded' => ['payment_methods' => [['id' => 3, 'method' => 'ideal']]]]),
+            self::API.'/commerce/payment-methods' => self::hal(['count' => 1, '_embedded' => ['paymentMethods' => [['id' => 3, 'method' => 'ideal']]]]),
             self::API.'/commerce/payment-methods/3/issuers' => self::hal(['count' => 1, '_embedded' => ['issuers' => [['id' => 'ideal_ABNANL2A', 'name' => 'ABN AMRO']]]]),
         ]);
 

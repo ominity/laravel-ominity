@@ -338,7 +338,7 @@ class OminityAuth
     }
 
     /**
-     * The channel's social sign-in providers (`social_providers`).
+     * The channel's social sign-in providers (`socialProviders`).
      *
      * @throws ApiException
      */

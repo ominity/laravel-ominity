@@ -24,7 +24,7 @@ class CommerceRulesTest extends TestCase
 
     public function test_payment_method_rules_read_the_channel_payment_methods(): void
     {
-        Http::fake([self::API.'/commerce/payment-methods*' => self::hal(['count' => 2, '_embedded' => ['payment_methods' => [
+        Http::fake([self::API.'/commerce/payment-methods*' => self::hal(['count' => 2, '_embedded' => ['paymentMethods' => [
             ['id' => 3, 'method' => 'ideal', 'features' => []],
             ['id' => 4, 'method' => 'creditcard', 'features' => ['mandate' => ['type' => 'creditcard']]],
         ]]])]);

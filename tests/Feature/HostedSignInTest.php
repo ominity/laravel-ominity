@@ -76,9 +76,9 @@ class HostedSignInTest extends TestCase
         Http::assertSent(function (Request $request) {
             $body = self::body($request);
 
-            return $body['client_id'] === self::CLIENT_ID
-                && $body['redirect_uri'] === 'http://localhost/ominity/auth/callback'
-                && $body['code_challenge'] === Pkce::challengeFor(session('ominity_auth.authorization.verifier'))
+            return $body['clientId'] === self::CLIENT_ID
+                && $body['redirectUri'] === 'http://localhost/ominity/auth/callback'
+                && $body['codeChallenge'] === Pkce::challengeFor(session('ominity_auth.authorization.verifier'))
                 && $body['state'] === session('ominity_auth.authorization.state');
         });
     }
