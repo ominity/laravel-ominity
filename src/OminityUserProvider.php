@@ -4,127 +4,90 @@ namespace Ominity\Laravel;
 
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\UserProvider;
-use Ominity\Api\Exceptions\ApiException;
-use Ominity\Api\OminityApiClient;
+use Ominity\Api\Client\ApiException;
+use Ominity\Laravel\Auth\OminityAuth;
+use Ominity\Laravel\Exceptions\MfaRequiredException;
 use Ominity\Laravel\Models\User;
 
+/**
+ * The `ominity` user provider: users are accounts on the Channel API, signed in with the channel's storefront client.
+ *
+ * - `Auth::attempt(['email' => …, 'password' => …])` signs in with the password grant on `auth/token`. An account with
+ *   MFA throws {@see MfaRequiredException}; the challenge is kept in the session and finished by
+ *   `Ominity::auth()->completeMfa()` or the `AuthenticateMfa` middleware.
+ * - The session guard keeps the user's id; each request reads `GET account` with the tokens in the session (refreshed
+ *   when they expire) and checks it is the same user.
+ */
 class OminityUserProvider implements UserProvider
 {
-    protected OminityApiClient $ominityApiClient;
+    public function __construct(protected OminityAuth $auth) {}
 
-    protected $clientId;
-
-    protected $clientSecret;
-
-    public function __construct(OminityApiClient $ominityApiClient, $clientId, $clientSecret)
+    public function retrieveById($identifier): ?User
     {
-        $this->ominityApiClient = $ominityApiClient;
-        $this->clientId = $clientId;
-        $this->clientSecret = $clientSecret;
-    }
+        $user = $this->auth->user();
 
-    public function retrieveById($identifier)
-    {
-        try {
-            $apiUser = $this->ominityApiClient->users->get($identifier);
-
-            $user = new User($this->ominityApiClient);
-            foreach (get_object_vars($apiUser) as $property => $value) {
-                $user->$property = $value;
-            }
-
-            return $user;
-        } catch (ApiException $e) {
-            return null;
-        }
-    }
-
-    public function retrieveByToken($identifier, $token)
-    {
-        try {
-            $clientClone = clone $this->ominityApiClient;
-            $clientClone->setAccessToken($token);
-
-            $apiUser = $clientClone->users->get($identifier);
-
-            $user = new User($this->ominityApiClient);
-            foreach (get_object_vars($apiUser) as $property => $value) {
-                $user->$property = $value;
-            }
-
-            return $user;
-        } catch (ApiException $e) {
-            return null;
-        }
-    }
-
-    public function updateRememberToken(Authenticatable $user, $token)
-    {
-        // Optional for API token authentication
-    }
-
-    public function retrieveByCredentials(array $credentials)
-    {
-        if (empty($credentials['email']) || empty($credentials['password'])) {
+        if ($user === null || (string) $user->getAuthIdentifier() !== (string) $identifier) {
             return null;
         }
 
-        try {
-            $response = $this->authenticateUser($credentials['email'], $credentials['password']);
-
-            if (! isset($response->access_token)) {
-                return null;
-            }
-
-            $apiUsers = $this->ominityApiClient->users->all([
-                'filter' => [
-                    'email' => $credentials['email'],
-                ],
-            ]);
-
-            if (empty($apiUsers)) {
-                return null;
-            }
-
-            $apiUser = $apiUsers[0];
-
-            return $this->retrieveByToken($apiUser->id, $response->access_token);
-        } catch (\Exception $e) {
-            return null;
-        }
-    }
-
-    public function validateCredentials(Authenticatable $user, array $credentials)
-    {
-        return ! is_null($user);
-    }
-
-    public function rehashPasswordIfRequired(Authenticatable $user, array $credentials, bool $force = false)
-    {
-        // TODO
+        return $user;
     }
 
     /**
-     * @param  string  $scope
-     * @return \stdClass
-     *
-     * @throws ApiException
+     * "Remember me" cookies are not used: the session keeps the tokens.
      */
-    protected function authenticateUser(string $username, string $password, $scope = '*')
+    public function retrieveByToken($identifier, $token): ?User
     {
-        $endpoint = $this->ominityApiClient->getApiEndpoint().'/oauth2/token';
+        return null;
+    }
 
-        $body = [
-            'grant_type' => 'password',
-            'client_id' => $this->clientId,
-            'client_secret' => $this->clientSecret,
-            'username' => $username,
-            'password' => $password,
-            'scope' => $scope,
-        ];
+    public function updateRememberToken(Authenticatable $user, $token): void
+    {
+        //
+    }
 
-        $response = $this->ominityApiClient->performHttpCallToFullUrl(OminityApiClient::HTTP_POST, $endpoint, @json_encode($body));
+    /**
+     * @param  array<string, mixed>  $credentials
+     *
+     * @throws MfaRequiredException
+     */
+    public function retrieveByCredentials(array $credentials): ?User
+    {
+        $email = $credentials['email'] ?? null;
+        $password = $credentials['password'] ?? null;
 
-        return $response;
+        if (! is_string($email) || $email === '' || ! is_string($password) || $password === '') {
+            return null;
+        }
+
+        try {
+            $this->auth->attemptPassword($email, $password);
+        } catch (ApiException $exception) {
+            if ($exception->status >= 400 && $exception->status < 500 && $exception->status !== 429) {
+                return null;
+            }
+
+            throw $exception;
+        }
+
+        return $this->auth->user();
+    }
+
+    /**
+     * The password was checked by the API in {@see retrieveByCredentials()}: only a user it returned passes.
+     *
+     * @param  array<string, mixed>  $credentials
+     */
+    public function validateCredentials(Authenticatable $user, array $credentials): bool
+    {
+        return $user instanceof User && $this->auth->user() === $user;
+    }
+
+    /**
+     * @param  array<string, mixed>  $credentials
+     */
+    public function rehashPasswordIfRequired(Authenticatable $user, array $credentials, bool $force = false): void
+    {
+        // Passwords are kept by Ominity.
     }
 }

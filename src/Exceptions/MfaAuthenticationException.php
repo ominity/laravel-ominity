@@ -3,6 +3,9 @@
 namespace Ominity\Laravel\Exceptions;
 
 use Exception;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 
 class MfaAuthenticationException extends Exception
 {
@@ -35,5 +38,18 @@ class MfaAuthenticationException extends Exception
     public function redirectTo()
     {
         return $this->redirectTo;
+    }
+
+    /**
+     * A redirect to the MFA page, or a 401 JSON answer. Without a page to send the user to, the application's
+     * exception handler decides.
+     */
+    public function render(Request $request): JsonResponse|RedirectResponse|null
+    {
+        if ($request->expectsJson()) {
+            return new JsonResponse(['message' => $this->getMessage()], 401);
+        }
+
+        return $this->redirectTo === null ? null : new RedirectResponse($this->redirectTo);
     }
 }

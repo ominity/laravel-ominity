@@ -2,101 +2,211 @@
 
 namespace Ominity\Laravel\Models;
 
-use Illuminate\Auth\Authenticatable;
-use Illuminate\Contracts\Auth\Authenticatable as AuthenticatableContract;
+use ArrayAccess;
+use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Support\Facades\Session;
-use Ominity\Api\Exceptions\ApiException;
-use Ominity\Api\Resources\Commerce\CustomerUser;
-use Ominity\Api\Resources\Users\User as OminityUser;
+use JsonSerializable;
+use Ominity\Api\Channel\Auth\Tokens;
+use Ominity\Api\Channel\ChannelClient;
+use Ominity\Api\Client\ApiException;
+use Ominity\Api\Client\Page;
+use Ominity\Api\Client\Resource;
 
-class User extends OminityUser implements AuthenticatableContract
+/**
+ * The signed-in user, as `GET account` answers on the Channel API. Fields read as properties or array keys
+ * (`$user->firstName`, `$user['email']`, `$user->isMfaEnabled`).
+ *
+ * @property-read int|string $id
+ * @property-read string|null $firstName
+ * @property-read string|null $lastName
+ * @property-read string|null $email
+ * @property-read string|null $phone
+ * @property-read bool|null $isMfaEnabled
+ *
+ * @implements ArrayAccess<string, mixed>
+ * @implements Arrayable<string, mixed>
+ */
+class User implements Arrayable, ArrayAccess, Authenticatable, JsonSerializable
 {
-    use Authenticatable;
-
-    protected $currentCustomer;
-
     /**
-     * Set the current customer in the session.
-     *
-     * @param  int  $customerId
+     * The session key of the customer the user acts for (sent as `Ominity-Customer`).
      */
-    public function setCurrentCustomer($customerId)
+    public const CUSTOMER_SESSION_KEY = 'ominity_customer_account';
+
+    protected ?Resource $currentCustomer = null;
+
+    public function __construct(
+        protected Resource $account,
+        protected ?Tokens $tokens = null,
+    ) {}
+
+    public function __get(string $name): mixed
     {
-        Session::put('ominity_customer_account', $customerId);
-        Session::save();
+        return $this->account->get($name);
+    }
+
+    public function __isset(string $name): bool
+    {
+        return isset($this->account->{$name});
     }
 
     /**
-     * Get the current customer from the session.
-     *
-     * @return CustomerUser|null
+     * The account as the API answered it.
      */
-    public function getCurrentCustomer()
+    public function resource(): Resource
     {
-        if ($this->currentCustomer) {
+        return $this->account;
+    }
+
+    /**
+     * The tokens this user was signed in with in this request (null when read from the session).
+     */
+    public function tokens(): ?Tokens
+    {
+        return $this->tokens;
+    }
+
+    /**
+     * The customers the user owns or belongs to (`GET account/customers`).
+     *
+     * @throws ApiException
+     */
+    public function customers(): Page
+    {
+        return $this->client()->account->customers();
+    }
+
+    /**
+     * Act for one of the user's customers from now on (`Ominity-Customer` on every call).
+     */
+    public function setCurrentCustomer(int|string|null $customerId): void
+    {
+        if ($customerId === null) {
+            Session::forget(self::CUSTOMER_SESSION_KEY);
+        } else {
+            Session::put(self::CUSTOMER_SESSION_KEY, $customerId);
+        }
+
+        $this->currentCustomer = null;
+        $this->client()->setCustomer($customerId);
+    }
+
+    public function currentCustomerId(): int|string|null
+    {
+        $customerId = Session::get(self::CUSTOMER_SESSION_KEY);
+
+        return is_int($customerId) || is_string($customerId) ? $customerId : null;
+    }
+
+    /**
+     * The customer the user acts for (`GET commerce/customers/{customer}`), or null when none is set or it is no
+     * longer reachable.
+     */
+    public function getCurrentCustomer(): ?Resource
+    {
+        if ($this->currentCustomer !== null) {
             return $this->currentCustomer;
         }
 
-        $customerId = Session::get('ominity_customer_account');
+        $customerId = $this->currentCustomerId();
 
-        if ($customerId) {
-            try {
-                $this->currentCustomer = $this->client->users->customers->getFor($this, $customerId);
-
-                return $this->currentCustomer;
-            } catch (ApiException $e) {
-            }
+        if ($customerId === null) {
+            return null;
         }
 
-        return null;
+        try {
+            return $this->currentCustomer = $this->client()->commerce->customers->get($customerId);
+        } catch (ApiException) {
+            return null;
+        }
     }
 
     /**
-     * Is the user validated with MFA.
+     * Always true: on the Channel API a user only gets tokens after the second factor, so a signed-in user has
+     * passed MFA. Kept for 1.x callers.
      */
     public function isMfaValidated(): bool
     {
-        return Session::has('ominity_mfa_validated_at');
+        return true;
     }
 
-    /**
-     * Validate the user with MFA.
-     *
-     * @param  string  $code
-     * @param  string|null  $method
-     */
-    public function validateMfaCode($code, $method): bool
-    {
-        try {
-            $success = $this->client->users->mfa->validateForId($this->id, $method, [
-                'code' => $code,
-                'ipAddress' => request()->ip(),
-                'userAgent' => request()->header('User-Agent'),
-            ]);
-
-            if ($success) {
-                $this->mfa_validated_at = now();
-
-                Session::put('ominity_mfa_validated_at', $this->mfa_validated_at);
-                Session::save();
-            }
-
-            return $success;
-        } catch (\Exception $e) {
-            return false;
-        }
-    }
-
-    /**
-     * Laravel Authenticatable methods
-     * */
-    public function getKeyName()
+    public function getAuthIdentifierName(): string
     {
         return 'id';
     }
 
-    public function getRememberTokenName()
+    public function getAuthIdentifier(): mixed
+    {
+        return $this->account->id();
+    }
+
+    public function getAuthPasswordName(): string
+    {
+        return 'password';
+    }
+
+    /**
+     * Passwords are checked by the API, never here.
+     */
+    public function getAuthPassword(): string
+    {
+        return '';
+    }
+
+    public function getRememberToken(): ?string
     {
         return null;
+    }
+
+    public function setRememberToken($value): void
+    {
+        // The session keeps the tokens; "remember me" lasts as long as the refresh token.
+    }
+
+    public function getRememberTokenName(): string
+    {
+        return '';
+    }
+
+    public function offsetExists(mixed $offset): bool
+    {
+        return isset($this->account[$offset]);
+    }
+
+    public function offsetGet(mixed $offset): mixed
+    {
+        return $this->account[$offset];
+    }
+
+    public function offsetSet(mixed $offset, mixed $value): void
+    {
+        throw new \LogicException('The user is read-only; update it with Ominity::api()->account->update().');
+    }
+
+    public function offsetUnset(mixed $offset): void
+    {
+        throw new \LogicException('The user is read-only.');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(): array
+    {
+        return $this->account->toArray();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function jsonSerialize(): array
+    {
+        return $this->toArray();
+    }
+
+    protected function client(): ChannelClient
+    {
+        return app(ChannelClient::class);
     }
 }
