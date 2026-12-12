@@ -8,7 +8,7 @@
 
 * An active installation of [Ominity](https://www.ominity.com).
 * Up-to-date OpenSSL (or other SSL/TLS toolkit)
-* PHP >= 8.1
+* PHP >= 8.3
 * [Laravel](https://www.laravel.com) >= 10.0
 
 ## Installation
