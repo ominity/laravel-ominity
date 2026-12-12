@@ -3,7 +3,7 @@
 namespace Ominity\Laravel\Console\Commands;
 
 use Illuminate\Console\Command;
-use Ominity\Api\Exceptions\ApiException;
+use Ominity\Api\Client\ApiException;
 use Ominity\Laravel\Facades\Ominity;
 
 use function Termwind\render;
@@ -33,8 +33,10 @@ class PreRenderPagesCommand extends Command
         $pageId = $this->argument('pageId');
         $locale = $this->argument('locale') ?: null;
 
-        $ominity = Ominity::api();
-        $enabledLanguages = $ominity->settings->languages->all(['filter' => ['enabled' => true]]);
+        $enabledLanguages = [];
+        foreach (Ominity::api()->channel->languages()->iterate() as $language) {
+            $enabledLanguages[(string) $language->code] = $language;
+        }
 
         if ($locale !== null && ! isset($enabledLanguages[$locale])) {
             $this->renderError("Locale $locale is not a supported language by the API.");
@@ -74,7 +76,8 @@ class PreRenderPagesCommand extends Command
 
     private function preRenderAllPages($enabledLanguages, $locale, &$count)
     {
-        $pages = Ominity::api()->cms->pages->all(['filter' => ['isCached' => true, 'published' => true]]);
+        // The Channel API lists published pages only.
+        $pages = Ominity::api()->cms->pages->iterate(['limit' => 100]);
 
         foreach ($pages as $page) {
             if ($locale) {
@@ -90,14 +93,16 @@ class PreRenderPagesCommand extends Command
     private function attemptPreRender($pageId, $locale, &$count)
     {
         app()->setLocale($locale);
-        Ominity::api()->setLanguage($locale);
+        $pageName = (string) $pageId;
 
         try {
             $startTime = microtime(true);
 
-            $page = Ominity::api()->cms->pages->get($pageId, ['include' => 'content']);
-            if (! $page->isCached) {
-                $this->outputLine($page->name, 'FAILED', 'red', $locale);
+            $page = (clone Ominity::api())->setLanguage($locale)->cms->pages->get($pageId, ['include' => 'content']);
+            $pageName = (string) ($page->name ?? $pageId);
+
+            if ($page->get('isCached', true) === false) {
+                $this->outputLine($pageName, 'FAILED', 'red', $locale);
                 $count['failed']++;
 
                 return;
@@ -109,10 +114,10 @@ class PreRenderPagesCommand extends Command
             $renderTime = $endTime - $startTime;
             $formattedTime = sprintf('%.1f s', $renderTime);
 
-            $this->outputLine($page->name, $formattedTime, 'gray', $locale);
+            $this->outputLine($pageName, $formattedTime, 'gray', $locale);
             $count['success']++;
         } catch (ApiException $e) {
-            $this->outputLine($page->name, 'FAILED', 'red', $locale);
+            $this->outputLine($pageName, 'FAILED', 'red', $locale);
             $count['failed']++;
         }
     }
@@ -129,8 +134,6 @@ class PreRenderPagesCommand extends Command
 
     private function renderError($message)
     {
-        render(<<<'HTML'
-            <div class='bg-red-500 text-white p-1'>$message</div>
-        HTML);
+        render('<div class="bg-red-500 text-white p-1">'.e($message).'</div>');
     }
 }

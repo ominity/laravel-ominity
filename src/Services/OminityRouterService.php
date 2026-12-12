@@ -3,93 +3,130 @@
 namespace Ominity\Laravel\Services;
 
 use Illuminate\Support\Facades\Cache;
-use Ominity\Api\OminityApiClient;
-use Ominity\Api\Resources\Cms\Route;
+use Ominity\Api\Channel\ChannelClient;
+use Ominity\Api\Client\ApiException;
+use Ominity\Api\Client\Resource;
+use Ominity\Laravel\Support\Objects;
 
+/**
+ * Ominity routes (`cms/routes`) and their Laravel routes.
+ *
+ * An Ominity route has a `name` (the name of a route in your Laravel app) and `parameters`; {@see route()} builds the
+ * URL with Laravel's router. {@see resolve()} goes the other way: a path to the route with its page or entry.
+ */
 class OminityRouterService
 {
-    protected OminityApiClient $ominity;
-
-    protected array $config;
-
-    public function __construct(OminityApiClient $ominity, array $config)
-    {
-        $this->ominity = $ominity;
-        $this->config = $config;
-    }
+    /**
+     * @param  array<string, mixed>  $config  `ominity.routes`
+     */
+    public function __construct(
+        protected ChannelClient $ominity,
+        protected array $config,
+    ) {}
 
     /**
-     * Get the route
+     * The URL of an Ominity route (a route resource, the `routes` of a page, a menu target, …) in the app.
      *
-     * @param  Route|\stdClass  $route
-     * @return string
+     * @param  resource|array<string, mixed>|object  $route  With `name` and `parameters`.
      */
-    public function route($route, $locale = null, $keepQuery = false)
+    public function route(array|object $route, ?string $locale = null, bool $keepQuery = false): string
     {
-        $laravelRoute = app('router')->getRoutes()->getByName($route->name);
-        $requiredParameters = $laravelRoute->parameterNames();
+        $route = Objects::toArray($route);
+        $name = (string) ($route['name'] ?? '');
+        $laravelRoute = app('router')->getRoutes()->getByName($name);
 
-        $filteredParams = array_filter((array) $route->parameters, function ($key) use ($requiredParameters) {
-            return in_array($key, $requiredParameters);
+        if ($laravelRoute === null && is_string($route['path'] ?? null)) {
+            return url($route['path']);
+        }
+
+        $requiredParameters = $laravelRoute?->parameterNames() ?? [];
+
+        $filteredParams = array_filter((array) ($route['parameters'] ?? []), function ($key) use ($requiredParameters) {
+            return in_array($key, $requiredParameters, true);
         }, ARRAY_FILTER_USE_KEY);
 
         if ($locale) {
             $filteredParams['locale'] = $locale;
         }
 
-        // If keepQuery is true, merge the current query parameters
         if ($keepQuery) {
-            $currentQueryParams = request()->query();
-            $filteredParams = array_merge($currentQueryParams, $filteredParams);
+            $filteredParams = array_merge(request()->query(), $filteredParams);
         }
 
-        return route($route->name, $filteredParams);
+        return route($name, $filteredParams);
     }
 
     /**
-     * Get a cached route or fetch from the API if not cached.
+     * The URL of the first Ominity route with this name that matches the filter (cached).
      *
-     * @param  string  $name
-     * @param  array  $filter
-     * @return string|null
+     * @param  array<string, mixed>  $filter  E.g. `['parameters.product' => 12]`, as `filter[...]` of `cms/routes`.
      */
-    public function get($name, $filter)
+    public function get(string $name, array $filter = []): ?string
     {
         $filter['name'] = $name;
 
-        if ($this->config['cache']['enabled']) {
-            $cacheKey = 'route-'.md5(json_encode($filter)).'-'.app()->getLocale();
+        $route = $this->remember('route-'.md5((string) json_encode($filter)), function () use ($filter) {
+            return $this->ominity->cms->routes->list(['limit' => 1, 'filter' => $filter])->items()[0] ?? null;
+        });
 
-            return Cache::store($this->config['cache']['store'])->remember(
-                $cacheKey,
-                $this->config['cache']['expiration'],
-                function () use ($filter) {
-                    return $this->fetchRoute($filter);
-                }
-            );
-        }
-
-        return $this->fetchRoute($filter);
+        return $route === null ? null : $this->route($route);
     }
 
     /**
-     * Fetch route from the API.
+     * The Ominity route of a path, with its page or entry and its alternates per language (`cms/routes/resolve`,
+     * cached). Null when nothing lives at the path.
      *
-     * @param  array  $filter
-     * @return string|null
+     * @param  array<string, mixed>  $query  E.g. `include`.
+     *
+     * @throws ApiException On errors other than 404.
      */
-    protected function fetchRoute($filter)
+    public function resolve(string $path, array $query = []): ?Resource
     {
-        $routes = $this->ominity->cms->routes->all([
-            'limit' => 1,
-            'filter' => $filter,
-        ]);
+        $path = '/'.ltrim($path, '/');
 
-        $route = $routes->first();
-        if ($route) {
-            return $this->route($route);
+        return $this->remember('route-resolve-'.md5($path.'|'.json_encode($query)), function () use ($path, $query) {
+            try {
+                return $this->ominity->cms->routes->resolve($path, $query);
+            } catch (ApiException $exception) {
+                if ($exception->status === 404) {
+                    return null;
+                }
+
+                throw $exception;
+            }
+        });
+    }
+
+    /**
+     * Every Ominity route, page by page (for sitemaps).
+     *
+     * @param  array<string, mixed>  $query
+     * @return \Generator<int, resource>
+     *
+     * @throws ApiException
+     */
+    public function all(array $query = []): \Generator
+    {
+        return $this->ominity->cms->routes->iterate(['limit' => 100] + $query);
+    }
+
+    /**
+     * Caches the fields of a resource (never the resource object) per locale.
+     *
+     * @param  \Closure(): ?resource  $fetch
+     */
+    protected function remember(string $key, \Closure $fetch): ?Resource
+    {
+        if (! ($this->config['cache']['enabled'] ?? false)) {
+            return $fetch();
         }
 
-        return null;
+        $fields = Cache::store($this->config['cache']['store'] ?? null)->remember(
+            $key.'-'.app()->getLocale(),
+            $this->config['cache']['expiration'] ?? 3600,
+            fn () => $fetch()?->toArray(),
+        );
+
+        return is_array($fields) ? new Resource($fields) : null;
     }
 }

@@ -2,136 +2,144 @@
 
 namespace Ominity\Laravel;
 
+use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Support\Facades\Cache;
-use Ominity\Api\OminityApiClient;
-use Ominity\Api\Resources\Cms\Page;
+use Ominity\Api\Channel\ChannelClient;
+use Ominity\Api\Client\Resource;
 use Ominity\Laravel\Exceptions\PageConentNotIncludedException;
 use Ominity\Laravel\Services\OminityTrackingService;
+use Ominity\Laravel\Support\Objects;
 use Ominity\Laravel\Views\Components\OminityComponent;
 
+/**
+ * Renders the content of a page (`cms/pages/{page}?include=content`) with the Blade components configured in
+ * `ominity.pages.components` (component name => class), and caches the HTML per page and language.
+ *
+ * A page is cached unless the API says `isCached: false` (the Channel API doesn't send the flag today, so every page
+ * is cached while `ominity.pages.cache.enabled` is on).
+ */
 class OminityPageRenderer
 {
-    protected $ominity;
-
     public function __construct(
-        OminityApiClient $ominity,
+        protected ChannelClient $ominity,
         protected OminityTrackingService $tracking,
-    ) {
-        $this->ominity = $ominity;
-    }
+    ) {}
 
     /**
-     * Get rendered HTML for a page by ID
+     * Get rendered HTML for a page by ID.
      *
-     * @param  string|null  $language  Get language in specific language, defaults to app locale
-     * @param  bool  $forced  Force a render even if caching exists
-     * @return string
+     * @param  string|null  $language  Defaults to the app locale.
+     * @param  bool  $forced  Render even when the HTML is cached.
      */
-    public function renderPagebyId(int $pageId, $language = null, $forced = false)
+    public function renderPagebyId(int|string $pageId, ?string $language = null, bool $forced = false): string
     {
-        if ($language === null) {
-            $language = app()->getLocale();
-        }
+        $language ??= app()->getLocale();
+        $cacheKey = $this->cacheKey($pageId, $language);
+        $cacheStore = $this->cacheStore();
 
-        $cacheKey = md5("ominity_page_{$pageId}_{$language}");
-        $cacheConfig = config('ominity.pages.cache');
-        if ($cacheConfig['enabled']) {
-            $cacheStore = Cache::store($cacheConfig['store'] ?? 'file');
-            if ($cacheStore->has($cacheKey) && ! $forced) {
-                if (! $this->applyCachedTrackingMetadata($cacheStore, $cacheKey)) {
-                    $this->ominity->setLanguage($language);
-                    $this->applyPageTrackingMetadata($this->ominity->cms->pages->get($pageId), $language);
-                }
-
-                return $cacheStore->get($cacheKey);
+        if ($cacheStore !== null && ! $forced && $cacheStore->has($cacheKey)) {
+            if (! $this->applyCachedTrackingMetadata($cacheStore, $cacheKey)) {
+                $this->applyPageTrackingMetadata($this->client($language)->cms->pages->get($pageId), $language);
             }
+
+            return (string) $cacheStore->get($cacheKey);
         }
 
-        $this->ominity->setLanguage($language);
-        $page = $this->ominity->cms->pages->get($pageId, ['include' => 'content']);
-        OminityComponent::setPage($page);
-        $this->applyPageTrackingMetadata($page, $language);
+        $page = $this->client($language)->cms->pages->get($pageId, ['include' => 'content']);
 
-        $output = '';
-        foreach ($page->content as $component) {
-            $output .= $this->renderComponent($component);
-        }
-
-        if ($page->isCached && $cacheConfig['enabled']) {
-            $cacheStore->put($cacheKey, $output, $cacheConfig['expiration']);
-            $cacheStore->put($this->trackingCacheKey($cacheKey), $this->tracking->buildCmsPageMetadata($page, $language), $cacheConfig['expiration']);
-        }
-
-        return $output;
+        return $this->renderContent($page, $language);
     }
 
     /**
-     * Get rendered HTML for a page
+     * Get rendered HTML for a page read with `include=content`.
      *
-     * @param  string|null  $language  Get language in specific language, defaults to app locale
-     * @param  bool  $forced  Force a render even if caching exists
-     * @return string
+     * @param  resource|array<string, mixed>|object  $page
      *
      * @throws PageConentNotIncludedException
      */
-    public function renderPage(Page $page, $language = null, $forced = false)
+    public function renderPage(array|object $page, ?string $language = null, bool $forced = false): string
     {
-        if ($language === null) {
-            $language = app()->getLocale();
-        }
+        $page = $page instanceof Resource ? $page : new Resource(Objects::toArray($page));
+        $language ??= app()->getLocale();
+        $cacheKey = $this->cacheKey($page->id(), $language);
+        $cacheStore = $this->cacheStore();
 
-        $cacheKey = md5("ominity_page_{$page->id}_{$language}");
-        $cacheConfig = config('ominity.pages.cache');
-        if ($cacheConfig['enabled']) {
-            $cacheStore = Cache::store($cacheConfig['store'] ?? 'file');
-            if ($cacheStore->has($cacheKey) && ! $forced) {
-                $this->applyPageTrackingMetadata($page, $language);
+        if ($cacheStore !== null && ! $forced && $cacheStore->has($cacheKey)) {
+            $this->applyPageTrackingMetadata($page, $language);
 
-                return $cacheStore->get($cacheKey);
-            }
+            return (string) $cacheStore->get($cacheKey);
         }
 
         if (empty($page->content)) {
-            throw new PageConentNotIncludedException("Content for page ID {$page->id} is not included. Make sure to pass a Page object that includes page content.");
+            throw new PageConentNotIncludedException("Content for page ID {$page->id()} is not included. Make sure to pass a page read with include=content.");
         }
 
+        return $this->renderContent($page, $language);
+    }
+
+    protected function renderContent(Resource $page, string $language): string
+    {
         OminityComponent::setPage($page);
         $this->applyPageTrackingMetadata($page, $language);
 
         $output = '';
-        foreach ($page->content as $component) {
-            $output .= $this->renderComponent($component);
+        foreach ((array) $page->content as $component) {
+            $output .= $this->renderComponent(Objects::from($component));
         }
 
-        if ($page->isCached && $cacheConfig['enabled']) {
-            $cacheStore->put($cacheKey, $output, $cacheConfig['expiration']);
-            $cacheStore->put($this->trackingCacheKey($cacheKey), $this->tracking->buildCmsPageMetadata($page, $language), $cacheConfig['expiration']);
+        $cacheStore = $this->cacheStore();
+
+        if ($cacheStore !== null && $page->get('isCached', true) !== false) {
+            $cacheKey = $this->cacheKey($page->id(), $language);
+            $expiration = config('ominity.pages.cache.expiration', 3600);
+
+            $cacheStore->put($cacheKey, $output, $expiration);
+            $cacheStore->put($this->trackingCacheKey($cacheKey), $this->tracking->buildCmsPageMetadata($page, $language), $expiration);
         }
 
         return $output;
     }
 
-    /**
-     * @return string
-     */
-    protected function renderComponent($component)
+    protected function renderComponent(mixed $component): string
     {
-        $componentClass = config("ominity.pages.components.{$component->component}");
-        if (class_exists($componentClass)) {
-            $component = new $componentClass($component->fields);
+        if (! is_object($component) || ! isset($component->component)) {
+            return '';
+        }
 
-            return $component->render()->render();
+        $componentClass = config("ominity.pages.components.{$component->component}");
+
+        if (is_string($componentClass) && class_exists($componentClass)) {
+            $instance = new $componentClass(Objects::object($component->fields ?? null));
+
+            return $instance->render()->render();
         }
 
         return '';
     }
 
-    protected function applyPageTrackingMetadata(Page $page, string $language): void
+    protected function client(string $language): ChannelClient
+    {
+        return (clone $this->ominity)->setLanguage($language);
+    }
+
+    protected function cacheStore(): ?Repository
+    {
+        $config = config('ominity.pages.cache');
+
+        return ($config['enabled'] ?? false) ? Cache::store($config['store'] ?? null) : null;
+    }
+
+    protected function cacheKey(int|string|null $pageId, string $language): string
+    {
+        return md5("ominity_page_{$pageId}_{$language}");
+    }
+
+    protected function applyPageTrackingMetadata(Resource $page, string $language): void
     {
         $this->tracking->mergePageMetadata($this->tracking->buildCmsPageMetadata($page, $language));
     }
 
-    protected function applyCachedTrackingMetadata($cacheStore, string $cacheKey): bool
+    protected function applyCachedTrackingMetadata(Repository $cacheStore, string $cacheKey): bool
     {
         $trackingMetadata = $cacheStore->get($this->trackingCacheKey($cacheKey));
         if (is_array($trackingMetadata) && ! empty($trackingMetadata)) {

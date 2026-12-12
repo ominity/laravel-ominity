@@ -6,6 +6,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\View\Component;
 use Ominity\Laravel\Facades\Ominity;
+use Ominity\Laravel\Support\Objects;
 
 class Menu extends Component
 {
@@ -59,42 +60,38 @@ class Menu extends Component
     protected function fetchAndRenderMenu()
     {
         $config = config('ominity.menus.cache');
+
         if ($config['enabled'] === 'data') {
-            $cacheKey = 'menu-'.$this->identifier.'-'.app()->getLocale();
-
             $menu = Cache::store($config['store'])->remember(
-                $cacheKey,
+                'menu-'.$this->identifier.'-'.app()->getLocale(),
                 $config['expiration'],
-                function () {
-                    $menus = Ominity::api()->cms->menus->all([
-                        'limit' => 1,
-                        'include' => 'rendered',
-                        'filter' => [
-                            'identifier' => $this->identifier,
-                        ],
-                    ]);
-
-                    if ($menus->count() > 0) {
-                        return $menus->first();
-                    }
-
-                    return null;
-                }
+                fn () => $this->fetchMenu(),
             );
         } else {
-            $menus = Ominity::api()->cms->menus->all([
-                'limit' => 1,
-                'include' => 'rendered',
-                'filter' => [
-                    'identifier' => $this->identifier,
-                ],
-            ]);
-
-            $menu = $menus->first();
+            $menu = $this->fetchMenu();
         }
 
+        $menu = $menu === null ? null : Objects::from($menu);
         $class = $this->class;
 
         return view('ominity::components.menu', compact('menu', 'class'))->render();
+    }
+
+    /**
+     * The menu with this identifier, its items rendered in the visitor's language (`cms/menus?include=rendered`).
+     *
+     * @return array<string, mixed>|null
+     */
+    protected function fetchMenu(): ?array
+    {
+        $menus = Ominity::api()->cms->menus->list([
+            'limit' => 1,
+            'include' => 'rendered',
+            'filter' => [
+                'identifier' => $this->identifier,
+            ],
+        ]);
+
+        return ($menus->items()[0] ?? null)?->toArray();
     }
 }

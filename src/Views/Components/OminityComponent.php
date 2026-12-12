@@ -3,15 +3,15 @@
 namespace Ominity\Laravel\Views\Components;
 
 use Illuminate\View\Component;
-use Ominity\Api\Resources\Cms\Page;
+use Ominity\Api\Client\Resource;
 use stdClass;
 
 abstract class OminityComponent extends Component
 {
     /**
-     * The page context for components.
+     * The page context for components (the page being rendered, as the API answered it).
      *
-     * @var Page
+     * @var resource|null
      */
     public static $page;
 
@@ -35,9 +35,9 @@ abstract class OminityComponent extends Component
     /**
      * Set the current page context globally for all components.
      *
-     * @param  Page  $page  The page data from the API.
+     * @param  resource  $page  The page data from the API.
      */
-    public static function setPage(Page $page)
+    public static function setPage(Resource $page)
     {
         self::$page = $page;
     }
