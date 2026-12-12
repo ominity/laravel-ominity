@@ -27,7 +27,7 @@ use Ominity\Laravel\Services\VatValidationService;
 
 class OminityServiceProvider extends ServiceProvider
 {
-    const string PACKAGE_VERSION = '1.5.0';
+    const string PACKAGE_VERSION = '2.0.0';
 
     /**
      * Boot the service provider.

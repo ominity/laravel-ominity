@@ -9,7 +9,48 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 <!-- ### Changed -->
 <!-- ### Removed -->
 
-## [Unreleased]
+## [2.0.0] - unreleased
+Moves the package to Ominity's Channel API. Every break, with what to do, is in [UPGRADE-2.0.md](UPGRADE-2.0.md).
+
+> Until ominity-api-php 2.0 is on Packagist, `composer.json` reads it from `../ominity-api-php` through a `path`
+> repository (and CI clones its `v2` branch there). Remove that repository entry and the CI step when 2.0 is
+> published; nothing else changes.
+
+### Added
+- Sign-in on the Channel API with the channel's storefront client: password with a second step for MFA, emailed codes,
+  passkeys, the channel's hosted sign-in page and social providers (both with PKCE). Optional routes for the hosted
+  sign-in (`OMINITY_AUTH_ROUTES`).
+- `Ominity::auth()`, `Ominity::forms()`; the `ominity.mfa` middleware alias.
+- Accounts that act for a company: the user's customers and the customer they act for, sent with every call.
+- Cart: checkout without double orders on a retry, payments, shipping methods, payment methods and their issuers,
+  changing quantities.
+- Path resolution (`Ominity::router()->resolve()`) and the list of all routes for sitemaps.
+- File fields in forms, uploaded straight to storage.
+- An optional publishable key for scripts in the browser (`OMINITY_PUBLISHABLE_KEY`).
+
+### Changed
+- Requires PHP 8.3 and ominity-api-php 2.0; configured with `OMINITY_URL`, `OMINITY_KEY` (the channel's secret key)
+  and `OMINITY_STOREFRONT_CLIENT_ID`. The client secret is no longer used.
+- `Ominity::api()` is the Channel API client; results are generic resources.
+- Signed-in users' tokens are kept in the session, refreshed when they expire and revoked on logout.
+- Carts are reached with their id and token; the cart types are gone.
+- The visitor's IP address and user agent are forwarded with the secret key, for rate limits, captchas and sign-in
+  records.
+- Everything that holds a visitor's context is made per request, so queue workers and Octane never share it.
+- Every page is cached while page caching is on (the Channel API has no per-page cache flag).
+- The form submit route runs with sessions and CSRF protection.
+- Forms with their own captcha are checked by Ominity.
+
+### Removed
+- The Socialite driver (replaced by the hosted sign-in page).
+- Cart types and looking up a signed-in user's cart.
+- MFA settings in the configuration (Ominity decides when a second factor is needed).
+
+### Fixed
+- The pre-render command printed `$message` instead of the error.
+- `composer update` in this repository no longer fails on a missing `artisan`.
+
+## [1.5.0] - unreleased
 ### Changed
 - Carts are looked up with `filter[userId]` / `filter[customerId]` and pages are pre-rendered with
   `filter[isCached]`, the canonical names of the Ominity API (the old `user`, `customer` and `cache`
