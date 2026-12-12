@@ -264,11 +264,19 @@ HTML;
             ];
         }
 
+        // 202 with the visitor the event was recorded for; the user is the signed-in one (the access token), never
+        // one named in the event.
         $result = $this->client($request, $visitorId)->tracking->sendEvent($payload);
+        $recordedFor = $this->normalizeVisitorId($result->get('visitorId'));
+
+        if ($recordedFor !== null && $recordedFor !== $visitorId) {
+            $this->visitorId = $recordedFor;
+            $this->queueVisitorCookie($recordedFor, $request);
+        }
 
         return [
-            'success' => (bool) ($result->get('success') ?? true),
-            'visitorId' => (string) ($result->get('visitorId') ?? $visitorId),
+            'success' => true,
+            'visitorId' => $recordedFor ?? $visitorId,
         ];
     }
 
@@ -341,14 +349,6 @@ HTML;
         $payload['event'] = $event;
         $payload['timestamp'] = $this->normalizeTimestamp($input['timestamp'] ?? null);
         $payload['visitorId'] = $this->normalizeVisitorId($input['visitorId'] ?? null) ?: $this->getVisitorId($request);
-
-        $userId = $this->normalizeUserId($input['userId'] ?? null);
-        if ($userId === null) {
-            $userId = $this->resolveAuthenticatedUserId();
-        }
-        if ($userId !== null) {
-            $payload['userId'] = $userId;
-        }
 
         foreach (['title', 'url', 'referrer'] as $field) {
             $value = $this->normalizeString($input[$field] ?? null);
@@ -502,15 +502,6 @@ HTML;
         $value = $this->normalizeString($value);
 
         return $value !== null && Str::isUuid($value) ? $value : null;
-    }
-
-    protected function normalizeUserId(mixed $value): ?int
-    {
-        if (! is_numeric($value)) {
-            return null;
-        }
-
-        return (int) $value;
     }
 
     protected function normalizeTimestamp(mixed $value): string

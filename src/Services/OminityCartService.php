@@ -239,7 +239,7 @@ class OminityCartService
     /**
      * The issuers (banks, gift cards) of a payment method.
      */
-    public function issuers(int|string $paymentMethodId): Page
+    public function issuers(int $paymentMethodId): Page
     {
         return $this->ominity->commerce->paymentMethods->issuers($paymentMethodId);
     }

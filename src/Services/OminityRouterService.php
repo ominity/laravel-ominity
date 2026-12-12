@@ -11,8 +11,10 @@ use Ominity\Laravel\Support\Objects;
 /**
  * Ominity routes (`cms/routes`) and their Laravel routes.
  *
- * An Ominity route has a `name` (the name of a route in your Laravel app) and `parameters`; {@see route()} builds the
- * URL with Laravel's router. {@see resolve()} goes the other way: a path to the route with its page or entry.
+ * An Ominity route has a `name` (the name of a route in your Laravel app; `page` for pages), a `locale`,
+ * `parameters` (`id`, `slug`) and `alternates` (the route per language); {@see route()} builds the URL with Laravel's
+ * router. {@see resolve()} goes the other way: a path to the route with its page. The Channel API has routes for pages
+ * only; products, categories and entries keep your own URL patterns.
  */
 class OminityRouterService
 {
@@ -45,6 +47,8 @@ class OminityRouterService
             return in_array($key, $requiredParameters, true);
         }, ARRAY_FILTER_USE_KEY);
 
+        $locale ??= in_array('locale', $requiredParameters, true) && is_string($route['locale'] ?? null) ? $route['locale'] : null;
+
         if ($locale) {
             $filteredParams['locale'] = $locale;
         }
@@ -57,19 +61,39 @@ class OminityRouterService
     }
 
     /**
-     * The URL of the first Ominity route with this name that matches the filter (cached).
+     * The URL of the first Ominity route with this name that matches the filter (cached), or null.
      *
-     * @param  array<string, mixed>  $filter  E.g. `['parameters.product' => 12]`, as `filter[...]` of `cms/routes`.
+     * @param  array<string, mixed>  $filter  `filter[...]` of `cms/routes`: `id`, `slug` (partial, exact when it starts
+     *                                        with `/`), `published`, `publishedAt`. E.g. `['id' => 12]`.
+     *
+     * @throws ApiException For a filter the API doesn't know.
      */
     public function get(string $name, array $filter = []): ?string
     {
-        $filter['name'] = $name;
-
-        $route = $this->remember('route-'.md5((string) json_encode($filter)), function () use ($filter) {
+        $route = $this->remember('route-'.md5($name.'|'.json_encode($filter)), function () use ($filter) {
             return $this->ominity->cms->routes->list(['limit' => 1, 'filter' => $filter])->items()[0] ?? null;
         });
 
-        return $route === null ? null : $this->route($route);
+        return $route === null || $route->get('name') !== $name ? null : $this->route($route);
+    }
+
+    /**
+     * The URL of a route in each of its languages (`alternates`), for hreflang links: locale => URL.
+     *
+     * @param  resource|array<string, mixed>|object  $route
+     * @return array<string, string>
+     */
+    public function alternates(array|object $route): array
+    {
+        $urls = [];
+
+        foreach ((array) (Objects::toArray($route)['alternates'] ?? []) as $locale => $alternate) {
+            if (is_array($alternate) || is_object($alternate)) {
+                $urls[(string) $locale] = $this->route($alternate, (string) $locale);
+            }
+        }
+
+        return $urls;
     }
 
     /**

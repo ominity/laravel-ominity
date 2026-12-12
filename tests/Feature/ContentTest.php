@@ -73,7 +73,7 @@ class ContentTest extends TestCase
         Http::assertSent(function (Request $request) {
             parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
 
-            return $query['filter']['identifier'] === 'main' && $query['include'] === 'rendered';
+            return $query['filter']['identifier'] === ['eq' => 'main'] && $query['include'] === 'rendered' && $query['limit'] === '1';
         });
     }
 }

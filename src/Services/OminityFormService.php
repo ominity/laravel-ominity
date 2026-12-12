@@ -6,6 +6,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Ominity\Api\Channel\ChannelClient;
+use Ominity\Api\Channel\Endpoints\Modules\FormsEndpoint;
 use Ominity\Api\Client\ApiException;
 use Ominity\Api\Client\Resource;
 use Ominity\Laravel\Support\Objects;
@@ -55,7 +56,7 @@ class OminityFormService
     public function toObject(array|object $form): object
     {
         $data = Objects::toArray($form);
-        $fields = $data['_embedded']['form_fields'] ?? $data['_embedded']['fields'] ?? $data['fields'] ?? [];
+        $fields = $data['_embedded']['form_fields'] ?? [];
 
         $object = Objects::object($data);
         $object->fields = array_values(array_map(fn ($field) => Objects::object($field), is_array($fields) ? $fields : []));
@@ -87,51 +88,48 @@ class OminityFormService
      */
     public function submit(int|string $formId, array $data, ?string $recaptchaToken = null): Resource
     {
-        return $this->ominity->forms->submit($formId, array_filter([
-            'data' => $data,
-            'recaptchaToken' => $recaptchaToken,
-        ], fn (mixed $value): bool => $value !== null));
+        return $this->ominity->forms->submit($formId, $data, $recaptchaToken);
     }
 
     /**
-     * Uploads a file for a file field: asks the API for a presigned upload, sends the file there and returns the
-     * reference to submit as the field's answer.
+     * Uploads a file for a file field: asks the API for a presigned upload (`forms/{form}/uploads`), `PUT`s the file
+     * to its `url` with its `headers`, and returns the field's answer for {@see submit()}:
+     * `{key, filename, mimeType, size}`.
      *
-     * @throws ApiException
+     * @return array{key: string, filename: string, mimeType: string, size: int}
+     *
+     * @throws ApiException When the API refuses the file (type, size, too many uploads).
      * @throws \RuntimeException When the upload itself fails.
      */
-    public function upload(int|string $formId, string $field, UploadedFile $file): mixed
+    public function upload(int|string $formId, string $field, UploadedFile $file): array
     {
-        $upload = $this->ominity->forms->createUpload($formId, [
-            'field' => $field,
-            'filename' => $file->getClientOriginalName(),
-            'contentType' => $file->getMimeType() ?: 'application/octet-stream',
-            'size' => $file->getSize(),
-        ]);
+        $mimeType = $file->getMimeType() ?: 'application/octet-stream';
 
-        $url = $upload->get('url') ?? $upload->get('uploadUrl') ?? $upload->link('upload');
+        $upload = $this->ominity->forms->createUpload(
+            $formId,
+            $field,
+            $file->getClientOriginalName(),
+            $mimeType,
+            (int) $file->getSize(),
+        );
+
+        $url = $upload->get('url');
 
         if (! is_string($url) || $url === '') {
             throw new \RuntimeException('The API answered no upload URL for the file field.');
         }
 
-        $headers = $upload->get('headers');
-        $method = strtoupper((string) ($upload->get('method') ?? 'PUT'));
+        $headers = is_array($upload->get('headers')) ? $upload->get('headers') : [];
+        $contentType = $headers['Content-Type'] ?? $mimeType;
 
-        $response = Http::withHeaders(is_array($headers) ? $headers : [])
-            ->withBody((string) file_get_contents($file->getRealPath()), $file->getMimeType() ?: 'application/octet-stream')
-            ->send($method, $url);
+        $response = Http::withHeaders($headers)
+            ->withBody((string) file_get_contents($file->getRealPath()), is_string($contentType) ? $contentType : $mimeType)
+            ->send(strtoupper((string) ($upload->get('method') ?? 'PUT')), $url);
 
         if ($response->failed()) {
             throw new \RuntimeException("Uploading the file for '{$field}' failed with status {$response->status()}.");
         }
 
-        foreach (['reference', 'id', 'key', 'path'] as $reference) {
-            if ($upload->get($reference) !== null) {
-                return $upload->get($reference);
-            }
-        }
-
-        return $upload->toArray();
+        return FormsEndpoint::fileAnswer($upload);
     }
 }

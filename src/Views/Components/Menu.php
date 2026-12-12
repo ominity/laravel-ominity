@@ -78,20 +78,13 @@ class Menu extends Component
     }
 
     /**
-     * The menu with this identifier, its items rendered in the visitor's language (`cms/menus?include=rendered`).
+     * The menu with exactly this identifier, its items rendered in the visitor's language
+     * (`cms/menus?filter[identifier][eq]=…&include=rendered`).
      *
      * @return array<string, mixed>|null
      */
     protected function fetchMenu(): ?array
     {
-        $menus = Ominity::api()->cms->menus->list([
-            'limit' => 1,
-            'include' => 'rendered',
-            'filter' => [
-                'identifier' => $this->identifier,
-            ],
-        ]);
-
-        return ($menus->items()[0] ?? null)?->toArray();
+        return Ominity::api()->cms->menus->findByIdentifier($this->identifier, ['include' => 'rendered'])?->toArray();
     }
 }

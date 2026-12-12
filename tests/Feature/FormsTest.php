@@ -28,7 +28,18 @@ class FormsTest extends TestCase
     {
         Http::fake([
             self::API.'/forms/7?include=fields' => self::hal(self::form()),
-            self::API.'/forms/7/uploads' => self::hal(['url' => 'https://uploads.example.test/abc?signature=1', 'method' => 'PUT', 'headers' => ['x-amz-acl' => 'private'], 'reference' => 'upl_abc'], 201),
+            // The answer of POST forms/{form}/uploads (FormsController::upload of the Forms module).
+            self::API.'/forms/7/uploads' => Http::response([
+                'key' => 'forms/tmp/7/01jf3q7r8m2x5v9c6b1n0k4t2y.pdf',
+                'url' => 'https://uploads.example.test/abc?signature=1',
+                'method' => 'PUT',
+                'headers' => ['Content-Type' => 'application/pdf'],
+                'expiresAt' => '2026-12-12T10:35:00+00:00',
+                'field' => 'cv',
+                'filename' => 'cv.pdf',
+                'mimeType' => 'application/pdf',
+                'size' => 10240,
+            ], 201, ['Content-Type' => 'application/json']),
             'https://uploads.example.test/*' => Http::response('', 200),
             self::API.'/forms/7/submissions' => self::hal(['resource' => 'form_submission', 'id' => 99], 201),
         ]);
@@ -44,17 +55,16 @@ class FormsTest extends TestCase
             ->assertJson(['success' => true]);
 
         Http::assertSent(fn (Request $request) => $request->url() === self::API.'/forms/7/uploads'
-            && self::body($request)['field'] === 'cv'
-            && self::body($request)['filename'] === 'cv.pdf');
+            && self::body($request) === ['field' => 'cv', 'filename' => 'cv.pdf', 'mimeType' => 'application/pdf', 'size' => 10240]);
         Http::assertSent(fn (Request $request) => $request->method() === 'PUT'
             && str_starts_with($request->url(), 'https://uploads.example.test/abc')
-            && $request->header('x-amz-acl')[0] === 'private');
+            && $request->header('Content-Type')[0] === 'application/pdf');
         Http::assertSent(function (Request $request) {
             $body = self::body($request);
 
             return $request->url() === self::API.'/forms/7/submissions'
                 && $body['data']['name'] === 'Jamie Peeters'
-                && $body['data']['cv'] === 'upl_abc'
+                && $body['data']['cv'] === ['key' => 'forms/tmp/7/01jf3q7r8m2x5v9c6b1n0k4t2y.pdf', 'filename' => 'cv.pdf', 'mimeType' => 'application/pdf', 'size' => 10240]
                 && ! isset($body['recaptchaToken'])
                 && $request->header('Ominity-Visitor-IP')[0] === '127.0.0.1';
         });

@@ -77,7 +77,8 @@ class VatValidationService
     }
 
     /**
-     * Check existence VAT number (`commerce/vat-numbers/{number}`; the API caches the answer).
+     * Check existence VAT number (`commerce/vat-numbers/{number}`, checked with VIES and cached by the API): its
+     * `isValid`. A refused check (bad format, too many checks) counts as invalid.
      */
     public function validateExistence(string $vatNumber): bool
     {
@@ -93,7 +94,7 @@ class VatValidationService
             return false;
         }
 
-        return (bool) ($validation->get('valid') ?? $validation->get('isValid') ?? false);
+        return $validation->get('isValid') === true;
     }
 
     /**
