@@ -2,8 +2,8 @@
 
 namespace Ominity\Laravel\Services;
 
-use Ominity\Api\Exceptions\ApiException;
-use Ominity\Api\OminityApiClient;
+use Ominity\Api\Channel\ChannelClient;
+use Ominity\Api\Client\ApiException;
 
 class VatValidationService
 {
@@ -43,12 +43,7 @@ class VatValidationService
         'SK' => '\d{10}',
     ];
 
-    protected OminityApiClient $ominityApiClient;
-
-    public function __construct(OminityApiClient $ominityApiClient)
-    {
-        $this->ominityApiClient = $ominityApiClient;
-    }
+    public function __construct(protected ChannelClient $ominity) {}
 
     /**
      * Return if a country is supported by this validator
@@ -82,24 +77,23 @@ class VatValidationService
     }
 
     /**
-     * Check existence VAT number
+     * Check existence VAT number (`commerce/vat-numbers/{number}`; the API caches the answer).
      */
     public function validateExistence(string $vatNumber): bool
     {
         $vatNumber = $this->vatCleaner($vatNumber);
 
-        $isValid = $this->validateFormat($vatNumber);
-
-        if ($isValid) {
-            try {
-                $vatValidation = $this->ominityApiClient->commerce->vatvalidations->get($vatNumber);
-                $isValid = $vatValidation->isValid;
-            } catch (ApiException $e) {
-                $isValid = false;
-            }
+        if (! $this->validateFormat($vatNumber)) {
+            return false;
         }
 
-        return $isValid;
+        try {
+            $validation = $this->ominity->commerce->vatNumbers->validate($vatNumber);
+        } catch (ApiException) {
+            return false;
+        }
+
+        return (bool) ($validation->get('valid') ?? $validation->get('isValid') ?? false);
     }
 
     /**

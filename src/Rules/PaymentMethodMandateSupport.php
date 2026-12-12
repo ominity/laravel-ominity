@@ -3,20 +3,13 @@
 namespace Ominity\Laravel\Rules;
 
 use Closure;
-use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Translation\PotentiallyTranslatedString;
-use Ominity\Api\Exceptions\ApiException;
-use Ominity\Api\OminityApiClient;
 
-class PaymentMethodMandateSupport implements ValidationRule
+/**
+ * The value is one of the channel's enabled payment methods that can create a mandate (`features.mandate`).
+ */
+class PaymentMethodMandateSupport extends PaymentMethodEnabled
 {
-    protected OminityApiClient $ominityApiClient;
-
-    public function __construct(OminityApiClient $ominityApiClient)
-    {
-        $this->ominityApiClient = $ominityApiClient;
-    }
-
     /**
      * Run the validation rule.
      *
@@ -24,15 +17,9 @@ class PaymentMethodMandateSupport implements ValidationRule
      */
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
-        $mandate = false;
+        $method = $this->find($value);
 
-        try {
-            $paymehtmethod = $this->ominityApiClient->settings->paymentmethods->get($value);
-            $mandate = $paymehtmethod->supportsMandates();
-        } catch (ApiException $e) {
-        }
-
-        if (! $mandate) {
+        if ($method === null || empty($method->get('features.mandate'))) {
             $fail('The :attribute must be a a payment method that supports mandates.');
         }
     }
