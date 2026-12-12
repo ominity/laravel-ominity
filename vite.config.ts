@@ -15,11 +15,12 @@ export default defineConfig({
             output: {
                 entryFileNames: (chunk) => {
                     if (chunk.name === 'js') return 'ominity.js';
-                    if (chunk.name === 'css') return 'ominity.css';
+                    if (chunk.name === 'css') return 'ominity-styles.js';
                     return '[name].js';
                 },
                 assetFileNames: (assetInfo) => {
-                    if (assetInfo.name == 'ominity.scss') {
+                    // The stylesheet entry is named "css"; Blade's @ominity_styles links ominity.css.
+                    if (assetInfo.name?.endsWith('.css') || assetInfo.name == 'ominity.scss') {
                         return 'ominity.css';
                     }
                     return '[name].[ext]';
