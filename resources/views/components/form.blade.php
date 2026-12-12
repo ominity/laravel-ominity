@@ -4,6 +4,7 @@
     id="form-{{ $form->id }}"
     class="ominity-form {{ $class ?? '' }}"
     data-form="{{ $form->id }}"
+    @if(!empty($hasFiles)) enctype="multipart/form-data" @endif
     @if(isset($ajax) && $ajax) data-role="ajax" @endif
     @if(config('ominity.forms.recaptcha.enabled') && filled(config('ominity.forms.recaptcha.site_key')))
         data-recaptcha="{{ config('ominity.forms.recaptcha.version') }}"

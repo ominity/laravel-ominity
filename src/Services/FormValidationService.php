@@ -10,8 +10,10 @@ class FormValidationService
 {
     /**
      * Validate the incoming request using form-defined rules.
+     *
+     * @param  object  $form  A form with its `fields` (see OminityFormService::get()).
      */
-    public function validate(Request $request, $form): array
+    public function validate(Request $request, object $form): array
     {
         $validation = $this->build($form);
 
@@ -29,17 +31,20 @@ class FormValidationService
 
     /**
      * Build the validation rules, messages, and attributes for a form.
+     *
+     * @param  object  $form  A form with its `fields`.
      */
-    public function build($form): array
+    public function build(object $form): array
     {
         $rules = [];
         $messages = [];
         $attributes = [];
 
-        foreach ($form->fields() as $field) {
+        foreach ($form->fields ?? [] as $field) {
             $fieldKey = $field->name;
+            $validation = $field->validation ?? new \stdClass;
 
-            $attributes[$fieldKey] = $field->label ?: '';
+            $attributes[$fieldKey] = ($field->label ?? null) ?: '';
 
             if ($field->type == FieldType::HONEYPOT) {
                 $rules[$fieldKey] = ['nullable', 'string', 'size:0'];
@@ -49,7 +54,7 @@ class FormValidationService
 
             $fieldRules = [];
 
-            if ($field->validation->isRequired) {
+            if ($validation->isRequired ?? false) {
                 $fieldRules[] = 'required';
             }
 
@@ -65,23 +70,27 @@ class FormValidationService
                 $fieldRules[] = 'array';
             }
 
-            if (isset($field->validation->minLength)) {
-                $fieldRules[] = 'min:'.$field->validation->minLength;
+            if ($field->type == FieldType::FILE) {
+                $fieldRules[] = 'file';
             }
 
-            if (isset($field->validation->maxLength)) {
-                $fieldRules[] = 'max:'.$field->validation->maxLength;
+            if (isset($validation->minLength)) {
+                $fieldRules[] = 'min:'.$validation->minLength;
             }
 
-            if (! empty($field->validation->rules)) {
-                $fieldRules = array_merge($fieldRules, $field->validation->rules);
+            if (isset($validation->maxLength)) {
+                $fieldRules[] = 'max:'.$validation->maxLength;
+            }
+
+            if (! empty($validation->rules)) {
+                $fieldRules = array_merge($fieldRules, (array) $validation->rules);
             }
 
             if ($fieldRules) {
                 $rules[$fieldKey] = $fieldRules;
 
-                if (! empty($field->validation->message)) {
-                    $messages[$fieldKey] = $field->validation->message;
+                if (! empty($validation->message)) {
+                    $messages[$fieldKey] = $validation->message;
                 }
             }
         }

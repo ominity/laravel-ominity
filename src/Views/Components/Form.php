@@ -3,45 +3,35 @@
 namespace Ominity\Laravel\Views\Components;
 
 use Illuminate\Contracts\View\View;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\View\Component;
-use Ominity\Api\Resources\Modules\Forms\Form as OminityForm;
-use Ominity\Laravel\Facades\Ominity;
+use Ominity\Api\Client\Resource;
+use Ominity\Laravel\Services\OminityFormService;
+use Ominity\Laravel\Views\Components\FormField\File;
 
 class Form extends Component
 {
-    public OminityForm $form;
+    /**
+     * The form as an object with its `fields`.
+     */
+    public object $form;
 
     public array $rows = [];
 
     /**
      * Create a new component instance.
      *
-     * @return void
+     * @param  int|string|object  $form  A form id, or a form read with `include=fields`.
      */
     public function __construct(
-        int|OminityForm $form,
+        int|string|object $form,
         public string $class = '',
         public bool $ajax = false
     ) {
-        if ($form instanceof OminityForm) {
-            $this->form = $form;
-        } else {
-            $config = config('ominity.forms.cache');
-            if ($config['enabled']) {
-                $this->form = Cache::store($config['store'])->remember('forms-data-'.$form.'-'.app()->getLocale(), $config['expiration'], function () use ($form) {
-                    return Ominity::api()->modules->forms->forms->get($form, [
-                        'include' => 'fields',
-                    ]);
-                });
-            } else {
-                $this->form = Ominity::api()->modules->forms->forms->get($form, [
-                    'include' => 'fields',
-                ]);
-            }
-        }
+        $forms = app(OminityFormService::class);
 
-        $this->form->fields = $this->form->fields();
+        $this->form = is_int($form) || is_string($form)
+            ? $forms->get($form)
+            : (isset($form->fields) && is_array($form->fields) && ! $form instanceof Resource ? $form : $forms->toObject($form));
 
         $this->rows = $this->buildFieldRows();
     }
@@ -58,7 +48,19 @@ class Form extends Component
             'rows' => $this->rows,
             'class' => $this->class,
             'ajax' => $this->ajax,
+            'hasFiles' => $this->hasFileFields(),
         ])->render();
+    }
+
+    protected function hasFileFields(): bool
+    {
+        foreach ($this->form->fields as $field) {
+            if (($field->type ?? null) === File::TYPE) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     protected function buildFieldRows(): array
@@ -71,7 +73,7 @@ class Form extends Component
                 continue;
             }
 
-            if (! $field->isInline) {
+            if (! ($field->isInline ?? false)) {
                 if (! empty($currentRow)) {
                     $rows[] = $currentRow;
                     $currentRow = [];

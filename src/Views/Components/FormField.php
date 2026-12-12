@@ -4,19 +4,17 @@ namespace Ominity\Laravel\Views\Components;
 
 use Illuminate\Contracts\View\View;
 use Illuminate\View\Component;
-use Ominity\Api\Resources\Modules\Forms\FormField as OminityFormField;
 
 class FormField extends Component
 {
-    public OminityFormField $field;
+    public object $field;
 
     /**
      * Create a new component instance.
      *
-     * @param  array  $items
-     * @return void
+     * @param  object  $field  A form field as an object (see OminityFormService).
      */
-    public function __construct($field)
+    public function __construct(object $field)
     {
         $this->field = $field;
     }

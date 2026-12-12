@@ -3,24 +3,20 @@
 namespace Ominity\Laravel\Http\Controllers;
 
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Cache;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
-use Ominity\Api\Resources\Modules\Forms\Form;
+use Ominity\Api\Client\ApiException;
 use Ominity\Api\Types\Modules\Forms\FieldType;
-use Ominity\Laravel\Facades\Ominity;
-use Ominity\Laravel\Models\User;
 use Ominity\Laravel\Services\FormValidationService;
+use Ominity\Laravel\Services\OminityFormService;
 
 class FormController extends Controller
 {
-    protected FormValidationService $validationService;
-
-    public function __construct(FormValidationService $validationService)
-    {
-        $this->validationService = $validationService;
-    }
+    public function __construct(
+        protected FormValidationService $validationService,
+        protected OminityFormService $forms,
+    ) {}
 
     public function submit(Request $request)
     {
@@ -32,7 +28,15 @@ class FormController extends Controller
             '_form' => ['required', 'numeric'],
         ]);
 
-        $form = $this->getForm($request->input('_form'));
+        try {
+            $form = $this->forms->get($request->input('_form'));
+        } catch (ApiException $e) {
+            if ($e->status !== 404) {
+                report($e);
+            }
+
+            $form = null;
+        }
 
         if (! $form) {
             if ($request->ajax()) {
@@ -42,23 +46,28 @@ class FormController extends Controller
             return redirect()->back()->with('error', __('ominity::forms.not_found'));
         }
 
+        // A captcha field of the form itself is checked by the API (its token is single-use, so it is not checked
+        // here as well); otherwise the site's own reCAPTCHA settings apply.
+        $apiCaptcha = $this->forms->hasApiCaptcha($form);
         $recaptchaConfig = config('ominity.forms.recaptcha');
-        if ($recaptchaConfig['enabled']) {
+        if (! $apiCaptcha && $recaptchaConfig['enabled']) {
             $this->validateRecaptcha($request, $recaptchaConfig);
         }
 
-        $validated = $this->validationService->validate($request, $form);
+        $this->validationService->validate($request, $form);
 
         $data = $request->except('_token', '_form', '_locale', 'g-recaptcha-response');
 
-        foreach ($form->fields() as $field) {
+        foreach ($form->fields as $field) {
             if ($field->type == FieldType::METADATA) {
                 $fieldKey = $field->name;
                 if (! isset($data[$fieldKey])) {
                     $data[$fieldKey] = [];
                 }
 
-                foreach ($field->options as $option) {
+                foreach ((array) ($field->options ?? []) as $option) {
+                    $option = is_object($option) ? ($option->value ?? null) : $option;
+
                     switch ($option) {
                         case 'ip_address':
                             $data[$fieldKey]['ip_address'] = $request->ip();
@@ -78,11 +87,18 @@ class FormController extends Controller
         }
 
         try {
-            Ominity::api()->modules->forms->submissions->create([
-                'formId' => $form->id,
-                'userId' => (Auth::check() && Auth::user() instanceof User) ? Auth::id() : null,
-                'data' => $data,
-            ]);
+            foreach ($form->fields as $field) {
+                if ($field->type == FieldType::FILE && $request->hasFile($field->name)) {
+                    $files = $request->file($field->name);
+                    $data[$field->name] = is_array($files)
+                        ? array_map(fn (UploadedFile $file) => $this->forms->upload($form->id, $field->name, $file), $files)
+                        : $this->forms->upload($form->id, $field->name, $files);
+                }
+            }
+
+            $recaptchaToken = $request->input('g-recaptcha-response');
+
+            $this->forms->submit($form->id, $data, $apiCaptcha && is_string($recaptchaToken) ? $recaptchaToken : null);
 
             if ($request->ajax()) {
                 return response()->json(['success' => true, 'message' => __('ominity::forms.success')]);
@@ -90,7 +106,7 @@ class FormController extends Controller
 
             return redirect()->back()->with('success', __('ominity::forms.success'));
         } catch (\Exception $e) {
-            Log::error($e->getMessage(), $e->getTrace());
+            Log::error($e->getMessage(), ['exception' => $e]);
 
             if ($request->ajax()) {
                 return response()->json(['success' => false, 'message' => __('ominity::forms.error')]);
@@ -98,33 +114,6 @@ class FormController extends Controller
 
             return redirect()->back()->with('error', __('ominity::forms.error'));
         }
-    }
-
-    protected function getForm(int $formId): Form
-    {
-        $config = config('ominity.forms.cache');
-        $cacheKey = 'forms-data-'.$formId.'-'.app()->getLocale();
-
-        if ($config['enabled']) {
-            $form = Cache::store($config['store'])->remember(
-                $cacheKey,
-                $config['expiration'],
-                function () use ($formId) {
-                    return $this->fetchFormData($formId);
-                }
-            );
-        } else {
-            $form = $this->fetchFormData($formId);
-        }
-
-        return $form;
-    }
-
-    protected function fetchFormData(int $formId)
-    {
-        return Ominity::api()->modules->forms->forms->get($formId, [
-            'include' => 'fields',
-        ]);
     }
 
     protected function validateRecaptcha(Request $request, array $config)
