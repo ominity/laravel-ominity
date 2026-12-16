@@ -12,7 +12,7 @@ class FormsTest extends TestCase
 {
     public function test_the_form_component_renders_the_fields_of_the_form(): void
     {
-        Http::fake([self::API.'/forms/7?include=fields' => self::hal(self::form())]);
+        Http::fake([self::API.'/extensions/forms/7?include=fields' => self::hal(self::form())]);
 
         $html = $this->blade('<x-ominity::form :form="7" />');
 
@@ -27,9 +27,9 @@ class FormsTest extends TestCase
     public function test_a_submission_uploads_files_and_posts_the_answers(): void
     {
         Http::fake([
-            self::API.'/forms/7?include=fields' => self::hal(self::form()),
-            // The answer of POST forms/{form}/uploads (FormsController::upload of the Forms module).
-            self::API.'/forms/7/uploads' => Http::response([
+            self::API.'/extensions/forms/7?include=fields' => self::hal(self::form()),
+            // The answer of POST extensions/forms/{form}/uploads (FormsController::upload of the Forms module).
+            self::API.'/extensions/forms/7/uploads' => Http::response([
                 'key' => 'forms/tmp/7/01jf3q7r8m2x5v9c6b1n0k4t2y.pdf',
                 'url' => 'https://uploads.example.test/abc?signature=1',
                 'method' => 'PUT',
@@ -41,7 +41,7 @@ class FormsTest extends TestCase
                 'size' => 10240,
             ], 201, ['Content-Type' => 'application/json']),
             'https://uploads.example.test/*' => Http::response('', 200),
-            self::API.'/forms/7/submissions' => self::hal(['resource' => 'form_submission', 'id' => 99], 201),
+            self::API.'/extensions/forms/7/submissions' => self::hal(['resource' => 'form_submission', 'id' => 99], 201),
         ]);
 
         $this->withoutMiddleware(VerifyCsrfToken::class)
@@ -54,7 +54,7 @@ class FormsTest extends TestCase
             ->assertOk()
             ->assertJson(['success' => true]);
 
-        Http::assertSent(fn (Request $request) => $request->url() === self::API.'/forms/7/uploads'
+        Http::assertSent(fn (Request $request) => $request->url() === self::API.'/extensions/forms/7/uploads'
             && self::body($request) === ['field' => 'cv', 'filename' => 'cv.pdf', 'mimeType' => 'application/pdf', 'size' => 10240]);
         Http::assertSent(fn (Request $request) => $request->method() === 'PUT'
             && str_starts_with($request->url(), 'https://uploads.example.test/abc')
@@ -62,7 +62,7 @@ class FormsTest extends TestCase
         Http::assertSent(function (Request $request) {
             $body = self::body($request);
 
-            return $request->url() === self::API.'/forms/7/submissions'
+            return $request->url() === self::API.'/extensions/forms/7/submissions'
                 && $body['data']['name'] === 'Jamie Peeters'
                 && $body['data']['cv'] === ['key' => 'forms/tmp/7/01jf3q7r8m2x5v9c6b1n0k4t2y.pdf', 'filename' => 'cv.pdf', 'mimeType' => 'application/pdf', 'size' => 10240]
                 && ! isset($body['recaptchaToken'])
@@ -72,7 +72,7 @@ class FormsTest extends TestCase
 
     public function test_invalid_answers_are_not_submitted(): void
     {
-        Http::fake([self::API.'/forms/7?include=fields' => self::hal(self::form())]);
+        Http::fake([self::API.'/extensions/forms/7?include=fields' => self::hal(self::form())]);
 
         $this->withoutMiddleware(VerifyCsrfToken::class)
             ->post('/submit-form', ['_form' => 7, 'email' => 'not an address'])
@@ -88,8 +88,8 @@ class FormsTest extends TestCase
         $form['_embedded']['formFields'][] = ['id' => 5, 'type' => 'recaptcha', 'name' => 'captcha', 'label' => '', 'validation' => []];
 
         Http::fake([
-            self::API.'/forms/7?include=fields' => self::hal($form),
-            self::API.'/forms/7/submissions' => self::hal(['id' => 100], 201),
+            self::API.'/extensions/forms/7?include=fields' => self::hal($form),
+            self::API.'/extensions/forms/7/submissions' => self::hal(['id' => 100], 201),
         ]);
 
         $this->withoutMiddleware(VerifyCsrfToken::class)

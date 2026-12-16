@@ -12,7 +12,7 @@ use Ominity\Api\Client\Resource;
 use Ominity\Laravel\Support\Objects;
 
 /**
- * Forms of the Forms module on the Channel API (`forms/{form}`, `forms/{form}/submissions`, `forms/{form}/uploads`).
+ * Forms of the Forms module on the Channel API (`extensions/forms/{form}`, `extensions/forms/{form}/submissions`, `extensions/forms/{form}/uploads`).
  *
  * Forms are handed to views as plain objects (`$form->fields[0]->validation->isRequired`), cached per language.
  */
@@ -92,7 +92,7 @@ class OminityFormService
     }
 
     /**
-     * Uploads a file for a file field: asks the API for a presigned upload (`forms/{form}/uploads`), `PUT`s the file
+     * Uploads a file for a file field: asks the API for a presigned upload (`extensions/forms/{form}/uploads`), `PUT`s the file
      * to its `url` with its `headers`, and returns the field's answer for {@see submit()}:
      * `{key, filename, mimeType, size}`.
      *

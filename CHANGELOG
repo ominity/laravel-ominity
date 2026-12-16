@@ -42,6 +42,7 @@ Moves the package to Ominity's Channel API. Every break, with what to do, is in 
 - Every page is cached while page caching is on (the Channel API has no per-page cache flag).
 - The form submit route runs with sessions and CSRF protection.
 - Forms with their own captcha are checked by Ominity.
+- Extension endpoints are called under `/extensions/` (for example `/api/channel/v1/extensions/bookings/...`).
 
 ### Removed
 - The Socialite driver (replaced by the hosted sign-in page).

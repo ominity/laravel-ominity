@@ -142,7 +142,7 @@ The Channel API has no cart types and no "find the user's cart" list: a cart is 
 - A form with its own captcha field in Ominity is checked by the API (`recaptchaToken`); the site's reCAPTCHA check
   (`ominity.forms.recaptcha`) then is skipped, because a token can be checked only once.
 - File fields are rendered (`<input type="file">`, `enctype="multipart/form-data"`) and uploaded with presigned uploads
-  (`forms/{form}/uploads`) before the form is submitted. A file's answer is `{key, filename, mimeType, size}`
+  (`extensions/forms/{form}/uploads`) before the form is submitted. A file's answer is `{key, filename, mimeType, size}`
   (`Ominity::forms()->upload()` returns it). New service: `Ominity::forms()`.
 
 ## 8. Tracking, VAT and payment methods
